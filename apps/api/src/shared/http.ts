@@ -4,11 +4,15 @@ import { validator } from 'hono/validator'
 import { z } from 'zod'
 import { AppError, ERROR_CODES, errorMessage, found, type ErrorCode } from './errors'
 import type { Locale } from './locale'
+import { log } from './log'
 
 export { AppError, ERROR_CODES, errorMessage, found, type ErrorCode }
 
 /** Renders every error as `{ code, message }`, with the message in the request's language. */
-export function onError<E extends Env & { Variables: { locale: Locale } }>(err: Error, c: Context<E>) {
+export function onError<E extends Env & { Variables: { locale: Locale; requestId?: string } }>(
+  err: Error,
+  c: Context<E>,
+) {
   const locale: Locale = c.get('locale') ?? 'en'
   if (err instanceof AppError) {
     return c.json(
@@ -16,7 +20,12 @@ export function onError<E extends Env & { Variables: { locale: Locale } }>(err: 
       err.status as ContentfulStatusCode,
     )
   }
-  console.error(err)
+  log.error('http.unhandled_error', {
+    requestId: c.get('requestId'),
+    method: c.req.method,
+    path: c.req.path,
+    error: err,
+  })
   return c.json({ code: 'internal' as const, message: errorMessage('internal', locale) }, 500)
 }
 

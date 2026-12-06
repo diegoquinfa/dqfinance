@@ -49,6 +49,7 @@ const bootstrappedRoutes = new Hono<AppEnv>()
       ),
     )
     c.set('locale', resolveLocale(c.req.header('accept-language')))
+    c.set('requestId', c.req.header('cf-ray') ?? crypto.randomUUID())
     await next()
   })
   // Better Auth serves sign-in, OAuth 2.1 endpoints, JWKS and the RFC 8414 / RFC 9728 discovery documents.

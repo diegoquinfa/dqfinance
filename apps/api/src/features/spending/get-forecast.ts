@@ -2,6 +2,7 @@ import { and, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { todayIn } from '../../shared/dates'
 import { startOfDayIn } from '../../shared/day-range.ts'
+import { addMonths, monthBounds, monthOf } from '../../shared/month-range'
 import { fromCents } from '../../shared/money'
 import { card } from '../accounts/account.schema'
 import { cardProduct, movementAmount, movementCurrency } from '../transactions/card-currency'
@@ -32,17 +33,16 @@ import { monthPeriod } from './spending-period'
  * recurring expenses, the credit card statements on their payment day, and the incomes the user expects. What is not known is the
  * user's pace: this month's spending so far, divided by the days elapsed, spent each day after today.
  */
-export async function getForecast(db: Db, userId: string) {
+export async function getForecast(db: Db, userId: string, now = new Date()) {
   const settings = await requireSettings(db, userId)
   const currency = settings.primaryCurrency
-  const now = new Date()
   const today = todayIn(settings.timezone, now)
   const month = monthPeriod(today)
-  const monthStart = `${today.slice(0, 8)}01`
+  const currentMonth = monthOf(today)
+  const monthStart = monthBounds(currentMonth).start
   const monthStartAt = startOfDayIn(settings.timezone, monthStart)
-  const [year, localMonth] = monthStart.split('-').map(Number) as [number, number]
   // Installments are capped at 24 months; keep a full extra month at the lower edge.
-  const lookbackStart = new Date(Date.UTC(year - 2, localMonth - 1, 1)).toISOString().slice(0, 10)
+  const lookbackStart = monthBounds(addMonths(currentMonth, -24)).start
 
   // The pace is read on every request, summed by the database: a stored average would need a refresh
   // on every write path, while this is one indexed sum. A fixed bill is projected on its own dates,
@@ -137,7 +137,6 @@ export async function getForecast(db: Db, userId: string) {
   }))
   history.push({ day: today, balanceCents: startCents })
 
-  const currentMonth = today.slice(0, 7)
   const spentCents = Number(ordinary[0]?.cents ?? 0) + monthSpentCents(spread, settings.timezone, currentMonth)
   const dailyAverageCents = dailyPaceCents(spentCents, daysElapsed)
 
