@@ -37,8 +37,9 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 ### Web (`apps/web/src/features/`)
 
 - `auth/`: also the OAuth consent card, and the anonymous client that signs a guest in.
-- `landing/`: the signed-out home at `/`.
+- `landing/`: the signed-out home at `/`, the only feature that imports `demo/`.
 - `demo/`: the "Try the demo" button and the seed call.
+- `onboarding/`: the first-run wizard.
 - `settings/`: also manages categories; `categories/` holds the query hooks and the category mark (`category-mark.tsx`) that settings, budgets and the movement dialog render. Also the webhooks block: the hooks the app calls when a bill falls due, and the days before it the app warns.
 - `accounts/`: also the adjust-balance dialog and the source picker other forms reuse.
 - `balances/`: the overview and the source detail page (`/accounts/$type/$id`).
@@ -57,12 +58,12 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 A feature imports only from features earlier in this order:
 
 ```
-categories → settings → accounts → documents → counterparties → transactions
-           → recurring-expenses → balances → balance-adjustments → transfers → calendar
-           → card-statements → savings-goals → expected-incomes → spending → webhooks → budgets → demo → scheduled
+categories → settings → accounts → onboarding → documents → counterparties → expected-incomes
+           → transactions → recurring-expenses → balances → balance-adjustments → transfers → calendar
+           → card-statements → savings-goals → spending → webhooks → budgets → demo → landing → scheduled
 ```
 
-`auth/` is a foundation in both apps (the API's `mcp/` and `push/` too), outside the order: any feature may import it.
+`auth/` is a foundation in both apps (the API's `mcp/` and `push/` too), outside the order: any feature may import it. `settings/` sits at the front because most features read it; importing it is still following the order. `landing/` is the signed-out leaf: it composes `auth/` and `demo/`, and no feature imports it.
 
 The API's `demo/` writes the rows of every feature's tables, so it sits last; the composition root (`index.ts`) wires its guest handoff, which keeps `auth/` from importing a feature.
 

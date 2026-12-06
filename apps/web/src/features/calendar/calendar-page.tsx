@@ -1,7 +1,7 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { ViewAll } from '#/features/balances/overview-page'
+import { ViewAll } from '#/features/balances/view-all'
 import { useSettings } from '#/features/settings/settings-api'
 import { sourceLabel } from '#/shared/source-label'
 import { TransactionRow } from '#/features/transactions/transaction-row'
