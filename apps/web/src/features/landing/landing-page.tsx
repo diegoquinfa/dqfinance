@@ -4,7 +4,7 @@ import { ArrowDown } from 'lucide-react'
 import { cn } from 'cn'
 import { currentLocale, localeNames, m, switchLocale, type Locale } from '#/shared/i18n'
 import { Button } from '#/shared/ui/button'
-import { Section } from '#/shared/ui/page'
+import { Section, Sections } from '#/shared/ui/page'
 import { authClient } from '#/features/auth/auth-client'
 import { DemoButton } from '#/features/demo/demo-button'
 import { AgentChat } from './agent-chat'
@@ -59,6 +59,7 @@ export function LandingPage() {
         <span aria-hidden className="scroll-progress absolute inset-x-0 -bottom-px h-px bg-signal" />
       </header>
 
+      <Sections>
       <main id="main">
         <section className="relative">
           <LedgerField />
@@ -99,12 +100,12 @@ export function LandingPage() {
 
         <div className="container-page">
           <div id="how" className="scroll-mt-16">
-            <Section index="01" label={m.landing_section_how()}>
+            <Section label={m.landing_section_how()}>
               <ScrollStatement text={m.landing_how_statement()} />
             </Section>
           </div>
 
-          <Section index="02" label={m.landing_section_agent()}>
+          <Section label={m.landing_section_agent()}>
             <div className="grid grid-cols-1 gap-12 xl:grid-cols-9 xl:gap-x-12">
               <Reveal className="xl:col-span-5">
                 <AgentChat />
@@ -128,13 +129,12 @@ export function LandingPage() {
             </div>
           </Section>
 
-          <Section index="03" label={m.landing_section_features()}>
+          <Section label={m.landing_section_features()}>
             <FeatureGrid />
           </Section>
 
           {/* The heading pins beside the screens while they follow the scroll (Section's rail is its first child). */}
           <Section
-            index="04"
             label={m.landing_section_screens()}
             className="lg:[&>div:first-child]:sticky lg:[&>div:first-child]:top-[calc(50vh-10rem)] lg:[&>div:first-child]:self-start"
           >
@@ -144,7 +144,7 @@ export function LandingPage() {
             </Reveal>
           </Section>
 
-          <Section index="05" label={m.landing_section_open()}>
+          <Section label={m.landing_section_open()}>
             <OpenSource />
           </Section>
         </div>
@@ -168,6 +168,7 @@ export function LandingPage() {
           </div>
         </section>
       </main>
+      </Sections>
 
       <footer className="border-t border-line">
         <div className="container-page flex flex-wrap items-center justify-between gap-6 py-10">

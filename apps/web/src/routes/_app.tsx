@@ -1,5 +1,5 @@
 import { Link, Navigate, Outlet, createFileRoute } from '@tanstack/react-router'
-import { House, Landmark, Plus, ReceiptText, Repeat, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import type { Locale } from '#/shared/i18n'
@@ -13,6 +13,7 @@ import { NewOperationDialog } from '#/features/transfers/new-operation-dialog'
 import { GoalCelebration } from '#/features/savings-goals/goal-celebration'
 import { ApiError } from '#/shared/api'
 import { currentLocale, m, switchLocale } from '#/shared/i18n'
+import { menu, tabs } from '#/shared/navigation'
 import { Avatar, AvatarFallback } from '#/shared/ui/avatar'
 import { Button } from '#/shared/ui/button'
 import { AppSidebar } from '#/shared/ui/app-sidebar'
@@ -32,30 +33,6 @@ export const Route = createFileRoute('/_app')({
   ssr: false,
   component: AppLayout,
 })
-
-const links = [
-  { to: '/overview', label: m.nav_overview },
-  { to: '/transactions', label: m.nav_transactions },
-  { to: '/accounts', label: m.nav_accounts },
-  { to: '/transfers', label: m.nav_transfers },
-  { to: '/recurring', label: m.nav_recurring },
-  { to: '/calendar', label: m.nav_calendar },
-  { to: '/savings', label: m.nav_savings },
-  { to: '/budgets', label: m.nav_budgets },
-  { to: '/contacts', label: m.nav_contacts },
-  { to: '/settings', label: m.nav_settings },
-] as const
-
-// The four destinations people open daily, in the top bar and the bottom bar; the rest live in the menu.
-const tabs = [
-  { to: '/overview', label: m.nav_overview, icon: House },
-  { to: '/transactions', label: m.nav_transactions, icon: ReceiptText },
-  { to: '/accounts', label: m.nav_accounts, icon: Landmark },
-  { to: '/recurring', label: m.nav_recurring, icon: Repeat },
-] as const
-
-// The menu carries what has no tab: importing a statement is a task, not a destination.
-const menuLinks = [...links, { to: '/transactions/import', label: m.transactions_import }] as const
 
 function AppLayout() {
   const { data: session, isPending } = authClient.useSession()
@@ -205,7 +182,7 @@ function MenuDialog({ name, email }: { name: string; email: string }) {
           </div>
           <nav aria-label={m.nav_main()} className="container-page flex-1 overflow-y-auto py-6">
             <ul className="divide-y divide-line border-y border-line">
-              {menuLinks.map((link, index) => (
+              {menu.map((link, index) => (
                 <li key={link.to}>
                   <Link
                     to={link.to}

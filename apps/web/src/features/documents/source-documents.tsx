@@ -146,7 +146,7 @@ function DeleteDocument({ file, source }: { file: SourceDocument; source: Source
 }
 
 /** The files attached to one source: contract, terms, fee table (#5). */
-export function SourceDocuments({ source, index }: { source: SourceRef; index: string }) {
+export function SourceDocuments({ source }: { source: SourceRef }) {
   const documents = useDocuments(source)
   const [downloading, setDownloading] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -171,7 +171,6 @@ export function SourceDocuments({ source, index }: { source: SourceRef; index: s
 
   return (
     <Section
-      index={index}
       label={m.source_documents()}
       action={
         <DialogPanel

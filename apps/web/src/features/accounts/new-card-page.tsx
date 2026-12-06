@@ -7,7 +7,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { Section } from '#/shared/ui/page'
+import { Section, Sections } from '#/shared/ui/page'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#/shared/ui/select'
 import { Spinner } from '#/shared/ui/spinner'
 import { useAccounts, useCreateCard, type CardInput } from './accounts-api'
@@ -123,7 +123,7 @@ export function NewCardPage({ productId }: { productId?: string }) {
   }
 
   return (
-    <>
+    <Sections>
       <header className="grid gap-6 pt-6 pb-8 md:pt-10 md:pb-12 lg:grid-cols-12 lg:items-end lg:gap-x-12">
         <div className="grid gap-4 lg:col-span-8">
           {backLink}
@@ -146,7 +146,7 @@ export function NewCardPage({ productId }: { productId?: string }) {
           void submit(new FormData(event.currentTarget))
         }}
       >
-        <Section index="01" label={m.label_card()}>
+        <Section label={m.label_card()}>
           <div className="grid max-w-xl gap-10">
             {/* The face the card will have in the wallet, drawn while its fields are typed. */}
             <CardFace
@@ -217,7 +217,7 @@ export function NewCardPage({ productId }: { productId?: string }) {
           </div>
         </Section>
 
-        <Section index="02" label={m.accounts_new_card_details()}>
+        <Section label={m.accounts_new_card_details()}>
           <FieldGroup className="max-w-xl">
             <CardDetailsFields idPrefix="new-card" kind={kind} onPreview={setFace} />
           </FieldGroup>
@@ -238,6 +238,6 @@ export function NewCardPage({ productId }: { productId?: string }) {
           </div>
         </div>
       </form>
-    </>
+    </Sections>
   )
 }

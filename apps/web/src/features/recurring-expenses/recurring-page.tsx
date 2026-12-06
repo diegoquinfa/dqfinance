@@ -30,7 +30,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '#/s
 import { Input } from '#/shared/ui/input'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#/shared/ui/select'
-import { Eyebrow, PageHeader, Section, rowsClass } from '#/shared/ui/page'
+import { Eyebrow, PageHeader, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { Spinner } from '#/shared/ui/spinner'
 import { toast } from 'sonner'
 import {
@@ -290,7 +290,7 @@ export function RecurringPage() {
   const remove = useDeleteRecurring()
 
   return (
-    <>
+    <Sections>
       <PageHeader
         title={m.recurring_title()}
         actions={
@@ -300,7 +300,7 @@ export function RecurringPage() {
         }
       />
 
-      <Section index="01" label={m.recurring_pending_title()}>
+      <Section label={m.recurring_pending_title()}>
         {pending.isPending ? (
           <ListSkeleton rows={2} />
         ) : (pending.data ?? []).length === 0 ? (
@@ -311,7 +311,7 @@ export function RecurringPage() {
         {confirmOrSkipError(pending.error, all.error)}
       </Section>
 
-      <Section index="02" label={m.recurring_plan()}>
+      <Section label={m.recurring_plan()}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           <div className="grid content-start min-w-0 gap-5 lg:col-span-7">
             <h3>
@@ -410,7 +410,7 @@ export function RecurringPage() {
           </div>
         </div>
       </Section>
-    </>
+    </Sections>
   )
 }
 

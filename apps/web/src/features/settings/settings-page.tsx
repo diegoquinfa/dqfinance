@@ -36,7 +36,7 @@ import {
 } from '#/shared/ui/alert-dialog'
 import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
-import { Eyebrow, PageHeader, Section, rowsClass } from '#/shared/ui/page'
+import { Eyebrow, PageHeader, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { DialogPanel } from '#/shared/ui/dialog-panel'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
@@ -401,10 +401,10 @@ export function SettingsPage() {
   const others = currencies.filter((code) => code !== primary)
 
   return (
-    <>
+    <Sections>
       <PageHeader title={m.settings_title()} />
 
-      <Section index="01" label={m.settings_account()}>
+      <Section label={m.settings_account()}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           <div className="grid content-start min-w-0 gap-6 lg:col-span-5">
             <h3>
@@ -494,7 +494,6 @@ export function SettingsPage() {
       </Section>
 
       <Section
-        index="02"
         label={m.settings_categories()}
         action={
           <DialogPanel
@@ -540,11 +539,11 @@ export function SettingsPage() {
 
       <WebhooksBlock />
 
-      <Section index="06" label={m.settings_session()}>
+      <Section label={m.settings_session()}>
         <Button variant="outline" onClick={() => void authClient.signOut()}>
           {m.action_sign_out()}
         </Button>
       </Section>
-    </>
+    </Sections>
   )
 }
