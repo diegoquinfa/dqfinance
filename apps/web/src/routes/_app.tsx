@@ -54,8 +54,8 @@ const tabs = [
   { to: '/recurring', label: m.nav_recurring, icon: Repeat },
 ] as const
 
-// The menu carries what has no tab: importing a statement is a task, not a destination.
-const menuLinks = [...links, { to: '/transactions/import', label: m.transactions_import }] as const
+// The menu carries what has no tab: importing a statement is a task, not a destination. Settings stays last.
+const menuLinks = [...links.slice(0, -1), { to: '/transactions/import', label: m.transactions_import }, ...links.slice(-1)] as const
 const adminLink = { to: '/admin', label: m.nav_admin } as const
 
 function AppLayout() {
