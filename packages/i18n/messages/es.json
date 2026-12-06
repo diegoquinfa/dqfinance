@@ -813,5 +813,16 @@
   "admin_remove_admin": "Quitar admin",
   "admin_ban": "Bloquear",
   "admin_unban": "Desbloquear",
-  "admin_user_actions": "Acciones para {name}"
+  "admin_user_actions": "Acciones para {name}",
+  "email_invite_subject": "Te invitaron a DQFinance",
+  "email_invite_text": "Te invitaron a crear una cuenta en DQFinance.\n\n{url}\n\nSi no esperabas esta invitación, ignora este mensaje.",
+  "email_invite_html": "Te invitaron a crear una cuenta en DQFinance. <a href=\"{url}\">Crea tu cuenta</a>. Si no esperabas esta invitación, ignora este mensaje.",
+  "admin_invite_email": "Correo",
+  "admin_invite_email_hint": "Opcional. El enlace se envía a esta dirección.",
+  "admin_invite_email_hint_no_sender": "Opcional. Este servidor no tiene el correo configurado, así que no se envía nada: copia el enlace y compártelo tú.",
+  "admin_invite_restrict": "Solo este correo puede usarla",
+  "admin_invite_restrict_hint": "La invitación sirve una vez, y solo para una cuenta con este correo.",
+  "admin_invite_email_sent": "Invitación enviada a {email}.",
+  "admin_invite_email_failed": "No se pudo enviar el correo. Copia el enlace y compártelo tú.",
+  "admin_invite_for": "Para {email}"
 }

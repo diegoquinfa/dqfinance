@@ -31,12 +31,14 @@ test('instance settings default cleanly and persist updates', async () => {
     registrationMode: 'open',
     demoEnabled: true,
     envInviteCodeConfigured: false,
+    emailConfigured: false,
   })
 
   assert.deepEqual(await getInstanceSettings(db, { SIGNUP_INVITE_CODE: 'secret' }), {
     registrationMode: 'invite_only',
     demoEnabled: true,
     envInviteCodeConfigured: true,
+    emailConfigured: false,
   })
 
   const updated = await updateInstanceSettings(db, { SIGNUP_INVITE_CODE: 'secret' }, {
@@ -47,6 +49,7 @@ test('instance settings default cleanly and persist updates', async () => {
     registrationMode: 'closed',
     demoEnabled: false,
     envInviteCodeConfigured: true,
+    emailConfigured: false,
   })
 
   assert.deepEqual(await getInstanceSettings(db, { SIGNUP_INVITE_CODE: 'secret' }), updated)
@@ -110,4 +113,55 @@ test('needsSetup ignores guests, promoteIfFirstSuperAdmin is atomic, and countOt
 
   insertUser('u4', 'u4@app.test', { role: 'super_admin', banned: 0 })
   assert.equal(await access.countOtherSuperAdmins('u1'), 1)
+})
+
+test('email invites send when sender exists, survive send failure, and enforce restrictToEmail', async () => {
+  const { db, insertUser } = testDb()
+  insertUser('admin-1', 'admin@app.test', { role: 'super_admin' })
+  const access = createDbAuthAccess(db, {})
+
+  const sent: Array<{ to: string; text: string }> = []
+  const okSender = {
+    send: async (msg: { to: string; text: string }) => {
+      sent.push({ to: msg.to, text: msg.text })
+    },
+  }
+  const failingSender = {
+    send: async () => {
+      throw new Error('smtp down')
+    },
+  }
+
+  // Restricted invite: forces maxUses = 1, stores normalized invitedEmail, sends email.
+  const restricted = await createInvite(
+    db,
+    'admin-1',
+    'https://app.test',
+    { email: 'Alice@App.Test', restrictToEmail: true, maxUses: 5 },
+    { sender: okSender, locale: 'en' },
+  )
+  assert.equal(restricted.emailStatus, 'sent')
+  assert.equal(restricted.invite.invitedEmail, 'alice@app.test')
+  assert.equal(restricted.invite.maxUses, 1)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]?.to, 'alice@app.test')
+  assert.ok(sent[0]?.text.includes(restricted.url))
+
+  // Mismatched or missing email is rejected; matching email (any case) is accepted.
+  assert.equal(await access.findValidInvite(restricted.token), null)
+  assert.equal(await access.findValidInvite(restricted.token, 'bob@app.test'), null)
+  assert.equal(await access.findValidInvite(restricted.token, 'ALICE@app.test'), restricted.invite.id)
+
+  // Unrestricted email invite with failing sender still creates invite and reports failed.
+  const unrestricted = await createInvite(
+    db,
+    'admin-1',
+    'https://app.test',
+    { email: 'bob@app.test', restrictToEmail: false, maxUses: 3 },
+    { sender: failingSender, locale: 'es' },
+  )
+  assert.equal(unrestricted.emailStatus, 'failed')
+  assert.equal(unrestricted.invite.invitedEmail, null)
+  assert.equal(unrestricted.invite.maxUses, 3)
+  assert.equal(await access.findValidInvite(unrestricted.token, 'anyone@app.test'), unrestricted.invite.id)
 })

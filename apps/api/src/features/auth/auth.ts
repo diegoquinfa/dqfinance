@@ -26,8 +26,8 @@ export type AuthAccessControl = {
   needsSetup: () => Promise<boolean>
   /** Effective registration mode and demo toggle. */
   getInstancePolicy: () => Promise<{ registrationMode: RegistrationMode; demoEnabled: boolean }>
-  /** Returns the matching active DB invite ID for a raw token, or null if invalid/expired/used/revoked. */
-  findValidInvite: (rawToken: string) => Promise<string | null>
+  /** Returns the matching active DB invite ID for a raw token (and email if restricted), or null. */
+  findValidInvite: (rawToken: string, email?: string) => Promise<string | null>
   /** Atomically increments uses_count if still active; returns false if a concurrent sign-up took the last use. */
   consumeInvite: (inviteId: string) => Promise<boolean>
   /** Atomically promotes a user to super_admin only if no super_admin exists yet. */
@@ -163,8 +163,11 @@ function createHooks(
           const given = ctx.body?.inviteCode
           const matchesEnv = envInviteCode !== null && acceptsInviteCode(given, envInviteCode)
           if (!matchesEnv) {
+            const signUpEmail = typeof ctx.body?.email === 'string' ? ctx.body.email : undefined
             const inviteId =
-              typeof given === 'string' && given.trim() !== '' && access ? await access.findValidInvite(given) : null
+              typeof given === 'string' && given.trim() !== '' && access
+                ? await access.findValidInvite(given, signUpEmail)
+                : null
             if (!inviteId) {
               const locale = resolveLocale(ctx.request?.headers.get('accept-language'))
               throw APIError.from('FORBIDDEN', {

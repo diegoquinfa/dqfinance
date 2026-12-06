@@ -19,6 +19,7 @@ export const invite = sqliteTable(
     id: text('id').primaryKey(),
     tokenHash: text('token_hash').notNull().unique(),
     label: text('label'),
+    invitedEmail: text('invited_email'),
     maxUses: integer('max_uses'),
     usesCount: integer('uses_count').notNull().default(0),
     expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),

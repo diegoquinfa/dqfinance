@@ -13,6 +13,12 @@ export const adminRoutes = new Hono<AppEnv>()
   )
   .get('/invites', async (c) => c.json(await listInvites(c.var.db)))
   .post('/invites', jsonBody(createInviteInput), async (c) =>
-    c.json(await createInvite(c.var.db, c.var.userId, new URL(c.req.url).origin, c.req.valid('json')), 201),
+    c.json(
+      await createInvite(c.var.db, c.var.userId, new URL(c.req.url).origin, c.req.valid('json'), {
+        env: c.env,
+        locale: c.var.locale,
+      }),
+      201,
+    ),
   )
   .delete('/invites/:id', async (c) => c.json(await revokeInvite(c.var.db, c.req.param('id'))))

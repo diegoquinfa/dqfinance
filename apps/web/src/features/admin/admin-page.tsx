@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Navigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { SUPER_ADMIN, authClient } from '#/features/auth/auth-client'
@@ -23,6 +24,7 @@ import { Input } from '#/shared/ui/input'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
 import { PageHeader, Section, rowsClass } from '#/shared/ui/page'
 import { Spinner } from '#/shared/ui/spinner'
+import { Toggle } from '#/shared/ui/toggle'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import {
   useAdminSettings,
@@ -105,13 +107,23 @@ function RegistrationSection() {
 }
 
 /** The form, then the link it made: the raw token exists only in this response. */
-function NewInviteForm({ close }: { close: () => void }) {
+function NewInviteForm({ close, emailConfigured }: { close: () => void; emailConfigured: boolean }) {
   const create = useCreateInvite()
-  const url = create.data?.url
+  const [restrict, setRestrict] = useState(false)
+  const created = create.data
 
-  if (url) {
+  if (created) {
+    const { url, emailStatus } = created
     return (
       <FieldGroup>
+        {emailStatus === 'sent' && created.invite.invitedEmail && (
+          <p className="text-sm text-ink">{m.admin_invite_email_sent({ email: created.invite.invitedEmail })}</p>
+        )}
+        {emailStatus === 'failed' && (
+          <p role="alert" className="text-sm text-destructive">
+            {m.admin_invite_email_failed()}
+          </p>
+        )}
         <Field>
           <FieldLabel htmlFor="invite-url">{m.admin_invite_link()}</FieldLabel>
           <Input id="invite-url" value={url} readOnly onFocus={(event) => event.currentTarget.select()} className="font-mono" />
@@ -140,10 +152,13 @@ function NewInviteForm({ close }: { close: () => void }) {
       onSubmit={(event) => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
+        const email = String(form.get('email')).trim()
         create.mutate({
           label: String(form.get('label')) || undefined,
           maxUses: optionalNumber(form.get('maxUses')),
           expiresInHours: optionalNumber(form.get('expiresInHours')),
+          email: email || undefined,
+          restrictToEmail: restrict || undefined,
         })
       }}
     >
@@ -153,10 +168,23 @@ function NewInviteForm({ close }: { close: () => void }) {
           <Input id="invite-label" name="label" maxLength={80} autoFocus />
         </Field>
         <Field>
-          <FieldLabel htmlFor="invite-max-uses">{m.admin_invite_max_uses()}</FieldLabel>
-          <Input id="invite-max-uses" name="maxUses" type="number" min={1} step={1} inputMode="numeric" className="max-w-32" />
-          <FieldDescription>{m.admin_invite_optional()}</FieldDescription>
+          <FieldLabel htmlFor="invite-email">{m.admin_invite_email()}</FieldLabel>
+          <Input id="invite-email" name="email" type="email" autoComplete="off" required={restrict} />
+          <FieldDescription>
+            {emailConfigured ? m.admin_invite_email_hint() : m.admin_invite_email_hint_no_sender()}
+          </FieldDescription>
+          <Toggle variant="outline" className="w-fit" pressed={restrict} onPressedChange={setRestrict}>
+            {m.admin_invite_restrict()}
+          </Toggle>
+          {restrict && <FieldDescription>{m.admin_invite_restrict_hint()}</FieldDescription>}
         </Field>
+        {!restrict && (
+          <Field>
+            <FieldLabel htmlFor="invite-max-uses">{m.admin_invite_max_uses()}</FieldLabel>
+            <Input id="invite-max-uses" name="maxUses" type="number" min={1} step={1} inputMode="numeric" className="max-w-32" />
+            <FieldDescription>{m.admin_invite_optional()}</FieldDescription>
+          </Field>
+        )}
         <Field>
           <FieldLabel htmlFor="invite-expires">{m.admin_invite_expires_hours()}</FieldLabel>
           <Input id="invite-expires" name="expiresInHours" type="number" min={1} step={1} inputMode="numeric" className="max-w-32" />
@@ -192,6 +220,7 @@ function InviteRow({ invite }: { invite: Invite }) {
           <Badge variant="outline">{STATUS_LABEL[invite.status]()}</Badge>
         </p>
         <p className="label-mono text-muted-foreground">
+          {invite.invitedEmail && `${m.admin_invite_for({ email: invite.invitedEmail })} · `}
           {uses}
           {invite.expiresAt && ` · ${m.admin_invite_expires({ date: formatDate(invite.expiresAt) })}`}
         </p>
@@ -231,6 +260,7 @@ function InviteRow({ invite }: { invite: Invite }) {
 
 function InvitesSection() {
   const invites = useInvites()
+  const emailConfigured = Boolean(useAdminSettings().data?.emailConfigured)
 
   return (
     <Section
@@ -242,7 +272,7 @@ function InvitesSection() {
           trigger={<Button variant="link">{m.admin_invite_new()}</Button>}
           title={m.admin_invite_new()}
         >
-          {(close) => <NewInviteForm close={close} />}
+          {(close) => <NewInviteForm close={close} emailConfigured={emailConfigured} />}
         </DialogPanel>
       }
     >

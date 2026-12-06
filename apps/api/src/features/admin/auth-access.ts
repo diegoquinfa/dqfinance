@@ -27,11 +27,15 @@ export function createDbAuthAccess(db: Db, env: AccessEnv): AuthAccessControl {
       return { registrationMode: settings.registrationMode, demoEnabled: settings.demoEnabled }
     },
 
-    findValidInvite: async (rawToken: string) => {
+    findValidInvite: async (rawToken: string, email?: string) => {
       const tokenHash = await hashInviteToken(rawToken)
       const row = await db.select().from(invite).where(eq(invite.tokenHash, tokenHash)).get()
-      if (!row) return null
-      return inviteStatus(row) === 'active' ? row.id : null
+      if (!row || inviteStatus(row) !== 'active') return null
+      if (row.invitedEmail !== null) {
+        const normalized = email?.trim().toLowerCase() ?? ''
+        if (normalized !== row.invitedEmail) return null
+      }
+      return row.id
     },
 
     consumeInvite: async (inviteId: string) => {
