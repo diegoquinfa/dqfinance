@@ -197,7 +197,9 @@ export function EditCardDialog({ card }: { card: CardRow }) {
 function EditCardFields({ card }: { card: CardRow }) {
   const [name, setName] = useState(card.name)
   const [last4, setLast4] = useState(card.last4 ?? '')
-  const [face, setFace] = useState({ brand: card.brand, color: card.color ?? ('ink' as CardColor) })
+  // Only what the fields report; until then the face is the saved card's.
+  const [picked, setFace] = useState<{ brand: CardBrand | null; color: CardColor } | null>(null)
+  const face = picked ?? { brand: card.brand, color: card.color ?? 'ink' }
   return (
     <>
       {/* The face is drawn as the fields change, so a new brand or color is seen before it is saved. */}
