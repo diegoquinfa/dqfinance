@@ -1,7 +1,8 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { InferRequestType, InferResponseType } from 'hono/client'
 import { api, unwrap } from '#/shared/api'
-import { invalidateSpending } from '#/shared/invalidate-spending'
+import { invalidateFor } from '#/shared/invalidation'
+import { queryKeys } from '#/shared/query-keys'
 
 export type AccountsTree = InferResponseType<typeof api.api.accounts.$get, 200>
 
@@ -11,7 +12,7 @@ type ProductRow = Account['products'][number]
 export type CardRow = ProductRow['cards'][number]
 
 export const accountsQuery = queryOptions({
-  queryKey: ['accounts'],
+  queryKey: [queryKeys.accounts],
   queryFn: async () => unwrap(api.api.accounts.$get()),
 })
 
@@ -26,11 +27,7 @@ function useAccountMutation<TVariables, TResult = unknown>(
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: accountsQuery.queryKey })
-      void queryClient.invalidateQueries({ queryKey: ['balances'] })
-      invalidateSpending(queryClient)
-    },
+    onSuccess: () => void invalidateFor(queryClient, 'accounts'),
   })
 }
 

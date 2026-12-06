@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '#/shared/api'
-import { settingsQuery } from '#/features/settings/settings-api'
-import { invalidateSpending } from '#/shared/invalidate-spending'
+import { invalidateFor } from '#/shared/invalidation'
 
 /**
  * The demo ledger. The API writes it once and does nothing after that, so this is safe to
@@ -12,8 +11,9 @@ export function useSeedDemo() {
   return useMutation({
     mutationFn: async () => await unwrap(api.api.demo.$post()),
     onSuccess: () => {
-      invalidateSpending(queryClient)
-      return queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey })
+      // Runs on every shell load, so it refreshes only what the shell reads first.
+      void invalidateFor(queryClient, 'spending')
+      return invalidateFor(queryClient, 'settings')
     },
   })
 }
