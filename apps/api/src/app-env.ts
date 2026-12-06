@@ -18,6 +18,8 @@ export type AppEnv = {
     auth: Auth
     // From Accept-Language; used for error messages and translated names.
     locale: Locale
+    // Per-request correlation id for structured error logs.
+    requestId: string
     // Set by requireSession; only present on session-protected routes.
     userId: string
   }
