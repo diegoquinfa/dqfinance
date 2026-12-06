@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import type { Db } from '../../db'
-import { AppError, found } from '../../shared/http'
+import { AppError, found } from '../../shared/errors'
 import type { DocumentBucket } from './document-bucket'
 import { document } from './document.schema'
 

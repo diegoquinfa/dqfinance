@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./app-type": "./src/index.ts",
-    "./appearance": "./src/shared/appearance.ts"
+    "./appearance": "./src/shared/appearance.ts",
+    "./constants": "./src/shared/constants.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit",
