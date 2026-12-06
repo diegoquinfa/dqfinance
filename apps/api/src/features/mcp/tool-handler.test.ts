@@ -6,7 +6,7 @@ import { createMCPServer, ToolInputRequiredError } from '@tanstack/ai-mcp/server
 import { z } from 'zod'
 import '../../test/ts-imports.ts'
 import type { Locale } from '../../shared/locale.ts'
-import type { McpContext } from './mcp-context.ts'
+import type { McpContext } from '../../shared/mcp-context.ts'
 
 const { AppError, errorMessage } = await import('../../shared/http.ts')
 const { toolHandler, wrapMcpTools } = await import('./tool-handler.ts')

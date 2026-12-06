@@ -2,7 +2,7 @@ import type { ToolExecutionContext } from '@tanstack/ai'
 import { ToolInputRequiredError } from '@tanstack/ai-mcp/server'
 import { AppError, errorMessage, type ErrorCode } from '../../shared/http'
 import type { Locale } from '../../shared/locale'
-import type { McpContext } from './mcp-context'
+import type { McpContext } from '../../shared/mcp-context'
 
 export type McpErrorPayload = {
   code: ErrorCode

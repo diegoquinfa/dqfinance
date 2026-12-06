@@ -1,6 +1,7 @@
 import { toolDefinition } from '@tanstack/ai'
 import { z } from 'zod'
-import { mcpPushEffects, type McpContext } from '../mcp/mcp-context'
+import type { McpContext } from '../../shared/mcp-context'
+import { mcpPushEffects } from '../push/send-push'
 import { adjustBalance, adjustBalanceInput } from './adjust-balance'
 import { listBalanceAdjustments } from './list-balance-adjustments'
 
