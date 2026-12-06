@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { api, unwrap } from '#/shared/api'
 import { m } from '#/shared/i18n'
 import { Button } from '#/shared/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#/shared/ui/card'
@@ -9,11 +7,11 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
 import { Separator } from '#/shared/ui/separator'
 import { Spinner } from '#/shared/ui/spinner'
+import { useAuthConfig } from './auth-api'
 import { authClient, isOAuthFlow } from './auth-client'
 import { AuthLink } from './auth-link'
 import { LocaleSwitch } from './locale-switch'
 import { MIN_PASSWORD_LENGTH } from './password-rule'
-import { queryKeys } from '#/shared/query-keys'
 
 export function SignInForm() {
   const navigate = useNavigate()
@@ -21,11 +19,7 @@ export function SignInForm() {
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
   // The reset link is only worth offering when the server can send one.
-  const { data: config } = useQuery({
-    queryKey: [queryKeys.authConfig],
-    queryFn: async () => await unwrap(api.api['auth-config'].$get()),
-    staleTime: 5 * 60_000,
-  })
+  const { data: config } = useAuthConfig()
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
