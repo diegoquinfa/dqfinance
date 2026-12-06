@@ -6,10 +6,6 @@ import { queryKeys } from '#/shared/query-keys'
 
 export type SourceDocument = InferResponseType<typeof api.api.documents.$get, 200>[number]
 
-/** The API's limit and accepted types, so the picker never sends what the API will refuse. */
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
-export const DOCUMENT_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif'
-
 export const documentsQuery = (source: SourceRef) =>
   queryOptions({
     queryKey: [queryKeys.documents, source.type, source.id],
