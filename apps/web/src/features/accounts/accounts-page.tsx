@@ -7,7 +7,7 @@ import { Button } from '#/shared/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#/shared/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '#/shared/ui/empty'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { PageHeader, Section, rowsClass } from '#/shared/ui/page'
+import { PageHeader, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { useBalances } from '../balances/balances-api'
 import { AddCashWalletDialog, TypeBadge } from './add-dialogs'
 import { cardKindLabels, productTypeLabels } from './account-options'
@@ -116,7 +116,7 @@ export function AccountsPage() {
   const cardDebt = (id: string) => debtsByCard.get(id)
 
   return (
-    <>
+    <Sections>
       <PageHeader
         title={m.accounts_title()}
         actions={
@@ -144,7 +144,7 @@ export function AccountsPage() {
       )}
 
       {tree.banks.length > 0 && (
-        <Section index="01" label={m.accounts_by_bank()}>
+        <Section label={m.accounts_by_bank()}>
           <div className="grid gap-10">
             {tree.banks.map((bank) => (
               <div key={bank.id} className="grid gap-4">
@@ -310,7 +310,7 @@ export function AccountsPage() {
       )}
 
       {tree.cashWallets.length > 0 && (
-        <Section index={tree.banks.length > 0 ? '02' : '01'} label={m.label_cash()}>
+        <Section label={m.label_cash()}>
           <ul className={rowsClass}>
             {tree.cashWallets.map((wallet) => {
               const ref: SourceRef = { type: 'cash_wallet', id: wallet.id }
@@ -327,6 +327,6 @@ export function AccountsPage() {
           </ul>
         </Section>
       )}
-    </>
+    </Sections>
   )
 }

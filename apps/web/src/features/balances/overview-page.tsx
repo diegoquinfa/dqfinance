@@ -13,7 +13,7 @@ import { m } from '#/shared/i18n'
 import { formatMoney } from '#/shared/money'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '#/shared/ui/empty'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { Eyebrow, Section, rowsClass } from '#/shared/ui/page'
+import { Eyebrow, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { Separator } from '#/shared/ui/separator'
 import { Skeleton } from '#/shared/ui/skeleton'
 import { BalanceChart } from './balance-chart'
@@ -94,19 +94,11 @@ export function OverviewPage() {
   )
   const otherBalances = worth.slice(1).filter((entry) => entry.assets !== 0)
   const pendingItems = pending.data ?? []
-  // The section only counts while something is due (or still loading), so the numbers follow the visible order.
+  // The section only shows while something is due (or still loading); `<Sections>` numbers what renders.
   const showPending = pending.isPending || pendingItems.length > 0
-  const sectionKeys = [
-    showPending ? 'pending' : null,
-    'month',
-    'worth',
-    'accounts',
-    'recent',
-  ].filter((key): key is string => key !== null)
-  const sectionIndex = (key: string) => String(sectionKeys.indexOf(key) + 2).padStart(2, '0')
 
   return (
-    <>
+    <Sections start={2}>
       <h1 className="sr-only">{m.overview_title()}</h1>
 
       {/* Summary band: the total and the period controls, with anything still in transit under the total.
@@ -151,7 +143,7 @@ export function OverviewPage() {
       </div>
 
       {showPending && (
-        <Section index={sectionIndex('pending')} label={m.overview_pending()} action={<ViewAll to="/recurring" />}>
+        <Section label={m.overview_pending()} action={<ViewAll to="/recurring" />}>
           {pending.isPending ? (
             <ListSkeleton rows={2} />
           ) : (
@@ -160,7 +152,7 @@ export function OverviewPage() {
         </Section>
       )}
 
-      <Section index={sectionIndex('month')} label={m.overview_month()}>
+      <Section label={m.overview_month()}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           <div className="min-w-0 lg:col-span-7">
             <p className="mb-6 max-w-prose text-sm text-muted-foreground">{m.forecast_hint()}</p>
@@ -172,7 +164,7 @@ export function OverviewPage() {
         </div>
       </Section>
 
-      <Section index={sectionIndex('worth')} label={m.overview_net_worth()}>
+      <Section label={m.overview_net_worth()}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           <ul className="grid content-start min-w-0 gap-8 lg:col-span-5">
             {worth.map((entry) => (
@@ -198,7 +190,7 @@ export function OverviewPage() {
         </div>
       </Section>
 
-      <Section index={sectionIndex('accounts')} label={m.overview_accounts_cards()} action={<ViewAll to="/accounts" />}>
+      <Section label={m.overview_accounts_cards()} action={<ViewAll to="/accounts" />}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           <div className="grid content-start min-w-0 gap-5 lg:col-span-7">
             <h3>
@@ -255,7 +247,7 @@ export function OverviewPage() {
         </div>
       </Section>
 
-      <Section index={sectionIndex('recent')} label={m.overview_recent()} action={<ViewAll to="/transactions" />}>
+      <Section label={m.overview_recent()} action={<ViewAll to="/transactions" />}>
         {recent.isPending ? (
           <ListSkeleton rows={4} />
         ) : (recent.data ?? []).length === 0 ? (
@@ -273,6 +265,6 @@ export function OverviewPage() {
           </ul>
         )}
       </Section>
-    </>
+    </Sections>
   )
 }

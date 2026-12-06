@@ -373,7 +373,6 @@ function CategoryRow({ category, categories }: { category: Category; categories:
 export function CategoriesSection({ categories }: { categories: { data?: Category[]; isPending: boolean } }) {
   return (
     <Section
-      index="02"
       label={m.settings_categories()}
       action={
         <DialogPanel

@@ -6,7 +6,7 @@ import { Section } from '#/shared/ui/page'
 /** Sign out of this browser's session. */
 export function SessionSection() {
   return (
-    <Section index="06" label={m.settings_session()}>
+    <Section label={m.settings_session()}>
       <Button variant="outline" onClick={() => void authClient.signOut()}>
         {m.action_sign_out()}
       </Button>

@@ -8,7 +8,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '#/s
 import { Input } from '#/shared/ui/input'
 import { Label } from '#/shared/ui/label'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { Section } from '#/shared/ui/page'
+import { Section, Sections } from '#/shared/ui/page'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#/shared/ui/select'
 import { Spinner } from '#/shared/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
@@ -149,7 +149,7 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
   }
 
   return (
-    <>
+    <Sections>
       <header className="grid gap-6 pt-6 pb-8 md:pt-10 md:pb-12 lg:grid-cols-12 lg:items-end lg:gap-x-12">
         <div className="grid gap-4 lg:col-span-8">
           <nav aria-label={m.nav_accounts()}>
@@ -181,7 +181,7 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
         }}
       >
         {/* The amount comes first and large: the opening balance is the number that matters. */}
-        <Section index="01" label={m.label_balance()}>
+        <Section label={m.label_balance()}>
           <div className="grid max-w-xl gap-2 border-b border-line pb-3 transition-colors has-focus-visible:border-signal">
             <Label htmlFor="new-opening-balance">{m.accounts_new_opening()}</Label>
             <div className="flex items-center gap-3">
@@ -214,7 +214,7 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
           </div>
         </Section>
 
-        <Section index="02" label={m.accounts_new_bank_account()}>
+        <Section label={m.accounts_new_bank_account()}>
           <FieldGroup className="max-w-xl">
             <Field>
               <FieldLabel htmlFor="new-bank">{m.label_bank()}</FieldLabel>
@@ -277,7 +277,7 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
           </FieldGroup>
         </Section>
 
-        <Section index="03" label={m.accounts_new_product_label()}>
+        <Section label={m.accounts_new_product_label()}>
           <FieldGroup className="max-w-xl">
             <Field>
               <span className="label-mono text-muted-foreground">{m.label_product_type()}</span>
@@ -325,6 +325,6 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
           </div>
         </div>
       </form>
-    </>
+    </Sections>
   )
 }

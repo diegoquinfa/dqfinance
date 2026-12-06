@@ -1,7 +1,7 @@
 import { useCategories } from '#/features/categories/categories-api'
 import { m } from '#/shared/i18n'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { PageHeader, Section } from '#/shared/ui/page'
+import { PageHeader, Section, Sections } from '#/shared/ui/page'
 import { PasswordSection } from './password-section'
 import { PushSection } from './push-section'
 import { CategoriesSection } from './sections/categories-section'
@@ -20,10 +20,10 @@ export function SettingsPage() {
   if (!settings.data) return null
 
   return (
-    <>
+    <Sections>
       <PageHeader title={m.settings_title()} />
 
-      <Section index="01" label={m.settings_account()}>
+      <Section label={m.settings_account()}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           <PreferencesSection
             timezone={settings.data.timezone}
@@ -46,6 +46,6 @@ export function SettingsPage() {
       <WebhooksBlock />
 
       <SessionSection />
-    </>
+    </Sections>
   )
 }

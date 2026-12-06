@@ -18,7 +18,7 @@ import { lastMonths } from '#/shared/periods'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '#/shared/ui/empty'
 import { Button } from '#/shared/ui/button'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { Eyebrow, Section, rowsClass } from '#/shared/ui/page'
+import { Eyebrow, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { Skeleton } from '#/shared/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import { BalanceChart } from './balance-chart'
@@ -89,12 +89,8 @@ export function SourcePage({ type, id }: SourceRef) {
   const parent = product?.parentProductId ? findProduct(accounts.data, product.parentProductId) : undefined
   const payout = account?.yieldPayout ?? null
   const hasYield = rateBps !== null && Boolean(estimate)
-  // The section numbers follow the order they appear: stats, returns and costs, movements, documents.
-  const sectionKeys = ['stats', 'costs', 'movements', 'documents']
-  const sectionIndex = (key: string) => String(sectionKeys.indexOf(key) + 1).padStart(2, '0')
-
   return (
-    <>
+    <Sections>
       <nav aria-label={m.nav_accounts()} className="pt-6 md:pt-10">
         <BackToAccounts />
       </nav>
@@ -172,7 +168,6 @@ export function SourcePage({ type, id }: SourceRef) {
       </header>
 
       <Section
-        index={sectionIndex('stats')}
         label={m.source_stats()}
         action={
           <ToggleGroup
@@ -200,7 +195,7 @@ export function SourcePage({ type, id }: SourceRef) {
         </div>
       </Section>
 
-      <Section index={sectionIndex('costs')} label={hasYield ? m.source_returns_costs() : m.source_costs()}>
+      <Section label={hasYield ? m.source_returns_costs() : m.source_costs()}>
         <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
           {hasYield && estimate && (
             <div className="grid content-start min-w-0 gap-5 lg:col-span-5">
@@ -257,7 +252,6 @@ export function SourcePage({ type, id }: SourceRef) {
       </Section>
 
       <Section
-        index={sectionIndex('movements')}
         label={m.overview_recent()}
         action={<ViewAll to="/transactions" search={{ source: sourceKey(ref) }} />}
       >
@@ -283,7 +277,7 @@ export function SourcePage({ type, id }: SourceRef) {
         )}
       </Section>
 
-      <SourceDocuments source={ref} index={sectionIndex('documents')} />
-    </>
+      <SourceDocuments source={ref} />
+    </Sections>
   )
 }
