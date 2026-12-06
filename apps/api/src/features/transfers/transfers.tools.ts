@@ -1,5 +1,5 @@
 import { toolDefinition } from '@tanstack/ai'
-import type { McpContext } from '../mcp/mcp-context'
+import type { McpContext } from '../../shared/mcp-context'
 import { sendPush } from '../push/send-push'
 import { createTransfer, createTransferInput } from './create-transfer'
 import { deleteTransfer, deleteTransferInput } from './delete-transfer'
