@@ -4,6 +4,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { validator } from 'hono/validator'
 import { z } from 'zod'
 import type { Locale } from './locale'
+import { log } from './log'
 
 export const ERROR_CODES = [
   'unauthorized',
@@ -80,12 +81,20 @@ export class AppError extends Error {
 export const errorMessage = (code: ErrorCode, locale: Locale) => m[`error_${code}`]({}, { locale })
 
 /** Renders every error as `{ code, message }`, with the message in the request's language. */
-export function onError<E extends Env & { Variables: { locale: Locale } }>(err: Error, c: Context<E>) {
+export function onError<E extends Env & { Variables: { locale: Locale; requestId?: string } }>(
+  err: Error,
+  c: Context<E>,
+) {
   const locale: Locale = c.get('locale') ?? 'en'
   if (err instanceof AppError) {
     return c.json({ code: err.code, message: errorMessage(err.code, locale), issues: err.issues }, err.status)
   }
-  console.error(err)
+  log.error('http.unhandled_error', {
+    requestId: c.get('requestId'),
+    method: c.req.method,
+    path: c.req.path,
+    error: err,
+  })
   return c.json({ code: 'internal' as const, message: errorMessage('internal', locale) }, 500)
 }
 

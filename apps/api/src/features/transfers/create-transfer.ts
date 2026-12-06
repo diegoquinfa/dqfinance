@@ -43,9 +43,9 @@ export async function transferRows(
   userId: string,
   id: string,
   input: CreateTransferInput,
-  options: TransferRowOptions = {},
+  options: TransferRowOptions & { now?: Date } = {},
 ) {
-  const sentAt = input.sentAt ? new Date(input.sentAt) : new Date()
+  const sentAt = input.sentAt ? new Date(input.sentAt) : (options.now ?? new Date())
   const receivedAt = options.receivedAt === undefined ? (input.inTransit ? null : sentAt) : options.receivedAt
   if (receivedAt && receivedAt < sentAt) throw new AppError('invalid_input', 400)
 
@@ -129,9 +129,9 @@ export async function transferRows(
   return { values, linked, fxDifference, feeCents }
 }
 
-export async function createTransfer(db: Db, userId: string, input: CreateTransferInput) {
+export async function createTransfer(db: Db, userId: string, input: CreateTransferInput, now = new Date()) {
   const id = crypto.randomUUID()
-  const { values, linked, fxDifference, feeCents } = await transferRows(db, userId, id, input)
+  const { values, linked, fxDifference, feeCents } = await transferRows(db, userId, id, input, { now })
   const insertTransfer = db.insert(transfer).values(values)
   // One batch: the transfer and its linked entries are written together or not at all.
   if (linked.length) await db.batch([insertTransfer, db.insert(transaction).values(linked)])

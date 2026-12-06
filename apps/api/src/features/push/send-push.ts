@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import type { Context } from 'hono'
 import type { Db } from '../../db'
 import type { Locale } from '../../shared/locale'
+import { log } from '../../shared/log'
 import { publicUrl } from '../../shared/public-url'
 import { expiredPushStatus } from './expired-push-status'
 import type { PushConfig } from './push-config'
@@ -52,7 +53,7 @@ export async function sendPush(
       try {
         // Recheck stored endpoints before fetching them.
         if (!publicUrl(row.endpoint)) {
-          console.error(`push subscription ${row.id} has an endpoint that is not a public https URL`)
+          log.error('push.invalid_endpoint', { userId, subscriptionId: row.id })
           return
         }
         const payload = await buildPushPayload(
@@ -64,16 +65,16 @@ export async function sendPush(
         if (expiredPushStatus(response.status)) {
           await db.delete(pushSubscription).where(eq(pushSubscription.id, row.id))
         } else if (!response.ok) {
-          console.error(`push send failed for subscription ${row.id}: ${response.status}`)
+          log.error('push.delivery_failed', { userId, subscriptionId: row.id, status: response.status })
         }
       } catch (error) {
-        console.error(`push send failed for subscription ${row.id}`, error)
+        log.error('push.delivery_error', { userId, subscriptionId: row.id, error })
       }
     }
     for (let i = 0; i < subscriptions.length; i += PUSH_BATCH_SIZE) {
       await Promise.all(subscriptions.slice(i, i + PUSH_BATCH_SIZE).map(deliver))
     }
   } catch (error) {
-    console.error(`push notification failed for user ${userId}`, error)
+    log.error('push.notification_failed', { userId, error })
   }
 }
