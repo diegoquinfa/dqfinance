@@ -266,7 +266,7 @@ export function AccountsPage() {
                               <SourceLine
                                 key={card.id}
                                 nested
-                                to={credit ? { type: 'card', id: card.id } : undefined}
+                                to={{ type: 'card', id: card.id }}
                                 name={
                                   <>
                                     {card.name}

@@ -99,10 +99,15 @@ export const listProducts = (tree: AccountsTree | undefined): ProductInfo[] =>
 export const findProduct = (tree: AccountsTree | undefined, id: string) =>
   listProducts(tree).find((product) => product.id === id)
 
+const treeProducts = (tree: AccountsTree | undefined) =>
+  tree?.banks.flatMap((bank) => bank.accounts).flatMap((account) => account.products) ?? []
+
 /** The card behind a source page: brand, color and last 4, which balances does not carry. */
 export const findCard = (tree: AccountsTree | undefined, id: string) =>
-  tree?.banks
-    .flatMap((bank) => bank.accounts)
-    .flatMap((account) => account.products)
+  treeProducts(tree)
     .flatMap((product) => product.cards)
     .find((card) => card.id === id)
+
+/** The product a card belongs to: a debit card spends from it (design D4). */
+export const findCardProduct = (tree: AccountsTree | undefined, cardId: string) =>
+  treeProducts(tree).find((product) => product.cards.some((card) => card.id === cardId))

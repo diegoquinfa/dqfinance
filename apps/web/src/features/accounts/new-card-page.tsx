@@ -111,12 +111,7 @@ export function NewCardPage({ productId }: { productId?: string }) {
         color: String(form.get('color')) as CardColor,
       })
       toast.success(m.toast_card_created())
-      // A credit card has its own page (debt and available credit); a debit card belongs to its product.
-      void navigate(
-        isCredit
-          ? { to: '/accounts/$type/$id', params: { type: 'card', id: card.id } }
-          : { to: '/accounts/$type/$id', params: { type: 'product', id: productValue } },
-      )
+      void navigate({ to: '/accounts/$type/$id', params: { type: 'card', id: card.id } })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : m.error_generic())
     }
