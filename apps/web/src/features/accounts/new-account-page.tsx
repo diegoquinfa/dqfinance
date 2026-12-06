@@ -21,7 +21,7 @@ import {
   useCreateProduct,
   type ProductInput,
 } from './accounts-api'
-import { productTypes } from './add-dialogs'
+import { productTypes } from './account-options'
 import { percentToBps } from './rates'
 import { suggestedBanks } from './suggested-banks'
 

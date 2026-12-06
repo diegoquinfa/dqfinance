@@ -12,7 +12,7 @@ import { budgetsRoutes } from './features/budgets/budgets.routes'
 import { categoriesRoutes } from './features/categories/categories.routes'
 import { counterpartiesRoutes } from './features/counterparties/counterparties.routes'
 import { demoRoutes } from './features/demo/demo.routes'
-import { moveGuestData } from './features/demo/move-guest-data.ts'
+import { guestDataHandoff } from './features/demo/move-guest-data.ts'
 import { documentsRoutes } from './features/documents/documents.routes'
 import { mcpRoutes } from './features/mcp/mcp.routes'
 import { onboardingRoutes } from './features/onboarding/onboarding.routes'
@@ -29,9 +29,11 @@ import { webhooksRoutes } from './features/webhooks/webhooks.routes'
 import { onError } from './shared/http'
 import { resolveLocale } from './shared/locale'
 
-const app = new Hono<AppEnv>()
-  // Public flags the web reads before anyone signs in.
-  .route('/api/auth-config', authConfigRoutes)
+// Public routes that need no DB or Better Auth bootstrap.
+const publicRoutes = new Hono<AppEnv>().route('/api/auth-config', authConfigRoutes)
+
+// Routes that require per-request DB, Better Auth, and locale context.
+const bootstrappedRoutes = new Hono<AppEnv>()
   .use(async (c, next) => {
     // Per request, never cached per isolate: Better Auth starts D1 I/O on init, and Workers
     // hang when a request awaits I/O that belongs to another request.
@@ -39,9 +41,11 @@ const app = new Hono<AppEnv>()
     c.set('db', db)
     c.set(
       'auth',
-      createAuth(c.env, new URL(c.req.url).origin, drizzleAdapter(db, { provider: 'sqlite', schema }), (from, to) =>
-        // A guest that signs up keeps what it recorded: the ledger moves to the new account.
-        moveGuestData(db, from, to),
+      createAuth(
+        c.env,
+        new URL(c.req.url).origin,
+        drizzleAdapter(db, { provider: 'sqlite', schema }),
+        guestDataHandoff(db),
       ),
     )
     c.set('locale', resolveLocale(c.req.header('accept-language')))
@@ -71,7 +75,8 @@ const app = new Hono<AppEnv>()
   .route('/api/push-subscriptions', pushRoutes)
   .route('/api/demo', demoRoutes)
   .route('/mcp', mcpRoutes)
-  .onError(onError)
+
+const app = new Hono<AppEnv>().route('/', publicRoutes).route('/', bootstrappedRoutes).onError(onError)
 
 export { createDb } from './db'
 export { runScheduled } from './features/scheduled/run-scheduled'

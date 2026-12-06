@@ -176,3 +176,7 @@ export async function moveGuestData(db: Db, fromUserId: string, toUserId: string
   // Drizzle's batch wants a tuple, and the list of tables is built at runtime.
   await db.batch(statements as unknown as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]])
 }
+
+/** Named handoff wired into Better Auth's anonymous plugin so `index.ts` stays declarative. */
+export const guestDataHandoff = (db: Db) => (fromUserId: string, toUserId: string) =>
+  moveGuestData(db, fromUserId, toUserId)

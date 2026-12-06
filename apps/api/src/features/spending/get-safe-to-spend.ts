@@ -3,15 +3,15 @@ import type { Db } from '../../db'
 import { todayIn } from '../../shared/dates'
 import { startOfDayIn } from '../../shared/day-range.ts'
 import { addMonths, monthBounds, monthOf } from '../../shared/month-range'
-import { fromCents, toCents } from '../../shared/money'
+import { fromCents } from '../../shared/money'
 import { card } from '../accounts/account.schema'
-import { cardProduct, movementAmount, movementCurrency } from '../accounts/card-currency'
+import { cardProduct, movementAmount, movementCurrency } from '../transactions/card-currency'
 import { assetsAndLiabilities, computeBalancesAt } from '../balances/compute-balances'
 import { getLedger } from '../balances/get-balances'
 import { listCardCycles } from '../card-statements/list-card-cycles'
-import { listExpectedIncomes } from '../expected-incomes/list-expected-incomes'
+import { listExpectedIncomesCents } from '../expected-incomes/list-expected-incomes'
 import { recurringExpense } from '../recurring-expenses/recurring-expense.schema'
-import { listGoals } from '../savings-goals/list-goals'
+import { listGoalsCents } from '../savings-goals/list-goals'
 import { savingsContribution } from '../savings-goals/savings-goal.schema'
 import { requireSettings } from '../settings/get-settings'
 import { transaction } from '../transactions/transaction.schema'
@@ -112,14 +112,14 @@ export async function getSafeToSpend(db: Db, userId: string, now = new Date()) {
     .groupBy(savingsContribution.goalId)
 
   const [incomes, ledger, cards, installments, bills, ordinary, savings, goals] = await Promise.all([
-    listExpectedIncomes(db, userId, today),
+    listExpectedIncomesCents(db, userId, today),
     getLedger(db, userId),
     listCardCycles(db, userId, today, settings.timezone),
     installmentsQuery,
     billsQuery,
     ordinaryQuery,
     savedQuery,
-    listGoals(db, userId, today),
+    listGoalsCents(db, userId, today),
   ])
 
   // The period ends at the next payday when there is one before the end of the month.
@@ -128,7 +128,7 @@ export async function getSafeToSpend(db: Db, userId: string, now = new Date()) {
     month.end,
     incomes
       .filter((income) => income.currency === currency)
-      .map((income) => ({ amountCents: toCents(income.amount), nextOn: income.nextOn })),
+      .map((income) => ({ amountCents: income.amountCents, nextOn: income.nextOn })),
   )
   const totals = assetsAndLiabilities(computeBalancesAt({ ...ledger, at: now })).find(
     (total) => total.currency === currency,
@@ -159,8 +159,8 @@ export async function getSafeToSpend(db: Db, userId: string, now = new Date()) {
         (total, goal) =>
           total +
           goalReservationCents({
-            targetCents: toCents(goal.target),
-            contributedCents: toCents(goal.contributed),
+            targetCents: goal.targetCents,
+            contributedCents: goal.contributedCents,
             contributedThisMonthCents: savedThisMonth.get(goal.id) ?? 0,
             monthsLeft: goal.monthsLeft,
           }),

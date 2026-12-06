@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Db } from '../../db'
-import { AppError } from '../../shared/http'
+import { AppError } from '../../shared/errors'
 import { SOURCE_TYPES, resolveSource, sourceColumns, sourceRefOf } from '../accounts/source'
 import { isAllowedDocumentType, MAX_DOCUMENT_BYTES, mediaType } from './document-rules'
 import type { DocumentBucket } from './document-bucket'
