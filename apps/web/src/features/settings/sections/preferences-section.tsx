@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { LocaleSwitch } from '#/features/auth/locale-switch'
 import { m, type Locale } from '#/shared/i18n'
+import { invalidateFor } from '#/shared/invalidation'
 import { CodeCombobox } from '#/shared/ui/code-combobox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '#/shared/ui/field'
 import { Eyebrow } from '#/shared/ui/page'
@@ -35,12 +36,7 @@ export function PreferencesSection({
           value={timezone}
           onValueChange={(timezone) =>
             saveTimezone.mutate({ timezone }, {
-              onSuccess: () => {
-                for (const key of [
-                  'transactions', 'import-preview', 'counterparties', 'recurring-expenses',
-                  'budgets', 'savings-goals', 'expected-incomes', 'safe-to-spend', 'forecast',
-                ]) void queryClient.invalidateQueries({ queryKey: [key] })
-              },
+              onSuccess: () => void invalidateFor(queryClient, 'allUserData'),
             })
           }
         />
