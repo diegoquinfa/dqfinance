@@ -29,3 +29,5 @@ the component catalogue is in [components.md](./components.md).
 | `/savings` | 01 Goals: each with what it holds, what is left, what it asks for every month, a progress bar, an action to add what was put in and one to delete the goal. The new goal asks what it is for, how much it aims at and when it should be reached. |
 | `/incomes` | Legacy link that opens the expected-income section of `/recurring`. It is not a separate management page. |
 | `/budgets` | 01 Monthly limits: a limit per category, each row showing the category and its mark, the limit, what was spent, and either what is left or how much it went over, over a hairline progress bar. The close warning appears when a fifth or less is left and the limit has not been exceeded. A limit is added through a dialog and deleted with a confirmation. |
+
+An unknown URL renders the not-found state: an `Empty` with the honest message and a way home. A page that throws renders the error state in the same `Empty` shape, with `role="alert"` and a retry. Both come from the root and `/_app` route boundaries (`shared/ui/route-state.tsx`), so no URL ends in a blank document.
