@@ -25,9 +25,8 @@ import { ListSkeleton } from '#/shared/ui/list-skeleton'
 import { Section, rowsClass } from '#/shared/ui/page'
 import { Spinner } from '#/shared/ui/spinner'
 import type { SourceRef } from '../accounts/sources'
+import { DOCUMENT_ACCEPT, MAX_DOCUMENT_BYTES } from '@dqfinance/api/constants'
 import {
-  DOCUMENT_ACCEPT,
-  MAX_DOCUMENT_BYTES,
   downloadDocument,
   useDeleteDocument,
   useDocuments,

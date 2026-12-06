@@ -1,4 +1,4 @@
-import { PALETTE_COLORS } from '../../shared/appearance'
+import { PALETTE_COLORS } from '../../shared/appearance.ts'
 
 export const PRODUCT_TYPES = ['savings', 'checking', 'payroll', 'investment', 'other', 'pocket'] as const
 /** How often a product's interest is paid. */
