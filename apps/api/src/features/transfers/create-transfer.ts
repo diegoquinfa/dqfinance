@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { Db } from '../../db'
 import { isoDateTime } from '../../shared/dates'
-import { AppError } from '../../shared/http'
+import { AppError } from '../../shared/errors'
 import { currencyCode, moneyAmount, toCents } from '../../shared/money'
 import { resolveSource, sourceColumns, sourceKey, sourceRef } from '../accounts/source'
 import { cardDebtOf, computeBalancesAt } from '../balances/compute-balances'
