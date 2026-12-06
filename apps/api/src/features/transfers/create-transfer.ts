@@ -3,7 +3,7 @@ import type { Db } from '../../db'
 import type { PushEffects } from '../push/send-push'
 import { isoDateTime } from '../../shared/dates'
 import { AppError } from '../../shared/errors'
-import { currencyCode, moneyAmount, toCents } from '../../shared/money'
+import { currencyCode, fromCents, moneyAmount, toCents } from '../../shared/money'
 import { resolveSource, sourceColumns, sourceKey, sourceRef } from '../accounts/source'
 import { cardDebtOf, computeBalancesAt } from '../balances/compute-balances'
 import { getLedger } from '../balances/get-balances'
@@ -143,5 +143,5 @@ export async function createTransfer(
   if (linked.length) await db.batch([insertTransfer, db.insert(transaction).values(linked)])
   else await insertTransfer
   await effects?.notify('transfer')
-  return { id, fxDifference: fxDifference / 100, fee: feeCents === null ? null : feeCents / 100 }
+  return { id, fxDifference: fromCents(fxDifference), fee: feeCents === null ? null : fromCents(feeCents) }
 }

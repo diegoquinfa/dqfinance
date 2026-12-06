@@ -2,14 +2,20 @@ import { and, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { todayIn } from '../../shared/dates'
 import { startOfDayIn } from '../../shared/day-range.ts'
-import { fromCents, toCents } from '../../shared/money'
+import { fromCents } from '../../shared/money'
 import { card } from '../accounts/account.schema'
 import { cardProduct, movementAmount, movementCurrency } from '../transactions/card-currency'
-import { adjustmentsFrom, assetsAndLiabilities, computeBalancesAt, type Balances } from '../balances/compute-balances'
+import {
+  adjustmentsFrom,
+  assetsAndLiabilities,
+  computeBalancesAt,
+  computeBalanceSeries,
+  type Balances,
+} from '../balances/compute-balances'
 import { getLedger } from '../balances/get-balances'
 import { shiftDay } from '../calendar/calendar-days.ts'
 import { listCardCycles } from '../card-statements/list-card-cycles'
-import { listExpectedIncomes } from '../expected-incomes/list-expected-incomes'
+import { listExpectedIncomesCents } from '../expected-incomes/list-expected-incomes'
 import { incomeDatesIn } from '../expected-incomes/next-income-date.ts'
 import { recurringExpense } from '../recurring-expenses/recurring-expense.schema'
 import { requireSettings } from '../settings/get-settings'
@@ -103,26 +109,32 @@ export async function getForecast(db: Db, userId: string) {
     spreadQuery,
     billsQuery,
     listCardCycles(db, userId, today, settings.timezone),
-    listExpectedIncomes(db, userId, today),
+    listExpectedIncomesCents(db, userId, today),
   ])
 
   const assetsOf = (balances: Balances) =>
     assetsAndLiabilities(balances).find((total) => total.currency === currency)?.assetsCents ?? 0
   const startCents = assetsOf(computeBalancesAt({ ...ledger, at: now }))
 
-  // The days already lived, from the same balance rules at the last instant of each day; today's is
-  // the balance now, where the projection starts. A correction recorded this month counts from the
-  // first day, so the line follows what the accounts hold instead of stepping on the day it was
-  // written: an adjustment corrects the books, it is not money moving (design D2).
+  // The days already lived, projected in one pass over the sorted ledger; today's is the balance
+  // now, where the projection starts. A correction recorded this month counts from the first day,
+  // so the line follows what the accounts hold instead of stepping on the day it was written: an
+  // adjustment corrects the books, it is not money moving (design D2).
   const historyLedger = adjustmentsFrom(
     { ...ledger, adjustments: ledger.adjustments.filter((adjustment) => adjustment.adjustedAt <= now) },
     monthStartAt,
   )
-  const history: { day: string; balanceCents: number }[] = []
+  const pastDays: string[] = []
+  const pastInstants: Date[] = []
   for (let day = monthStart; day < today; day = shiftDay(day, 1)) {
-    const at = new Date(startOfDayIn(settings.timezone, shiftDay(day, 1)).getTime() - 1)
-    history.push({ day, balanceCents: assetsOf(computeBalancesAt({ ...historyLedger, at })) })
+    pastDays.push(day)
+    pastInstants.push(new Date(startOfDayIn(settings.timezone, shiftDay(day, 1)).getTime() - 1))
   }
+  const pastBalances = computeBalanceSeries(historyLedger, pastInstants)
+  const history: { day: string; balanceCents: number }[] = pastDays.map((day, index) => ({
+    day,
+    balanceCents: assetsOf(pastBalances[index]!),
+  }))
   history.push({ day: today, balanceCents: startCents })
 
   const currentMonth = today.slice(0, 7)
@@ -151,7 +163,7 @@ export async function getForecast(db: Db, userId: string) {
   for (const income of incomes) {
     if (income.currency !== currency) continue
     for (const day of incomeDatesIn(income.frequency, income.anchorOn, tomorrow, month.end)) {
-      add(incomeByDay, day, toCents(income.amount))
+      add(incomeByDay, day, income.amountCents)
     }
   }
 
