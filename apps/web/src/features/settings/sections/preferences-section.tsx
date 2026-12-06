@@ -5,6 +5,7 @@ import { invalidateFor } from '#/shared/invalidation'
 import { CodeCombobox } from '#/shared/ui/code-combobox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '#/shared/ui/field'
 import { Eyebrow } from '#/shared/ui/page'
+import { ThemeSwitch } from '#/shared/ui/theme-switch'
 import { useUpdateSettings } from '../settings-api'
 
 /** Every zone the browser knows, plus the saved one when this browser's list lacks it (UTC, often). */
@@ -28,6 +29,7 @@ export function PreferencesSection({
         <Eyebrow>{m.settings_preferences()}</Eyebrow>
       </h3>
       <LocaleSwitch id="settings-language" persist={persistLocale} />
+      <ThemeSwitch id="settings-theme" />
       <Field>
         <FieldLabel htmlFor="settings-timezone">{m.label_timezone()}</FieldLabel>
         <CodeCombobox
