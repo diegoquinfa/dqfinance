@@ -14,9 +14,11 @@ import { GoalCelebration } from '#/features/savings-goals/goal-celebration'
 import { ApiError } from '#/shared/api'
 import { currentLocale, m, switchLocale } from '#/shared/i18n'
 import { Avatar, AvatarFallback } from '#/shared/ui/avatar'
+import { Logo } from '#/shared/ui/logo'
 import { Button } from '#/shared/ui/button'
 import { AppSidebar } from '#/shared/ui/app-sidebar'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '#/shared/ui/sidebar'
+import { ThemeToggle } from '#/shared/ui/theme-switch'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -114,7 +116,7 @@ function AppLayout() {
             <div className="flex min-w-0 items-center gap-4">
               <SidebarTrigger label={m.nav_toggle_sidebar()} className="hidden text-muted-foreground hover:text-ink xl:inline-flex" />
               <Link to="/overview" className="shrink-0 xl:hidden">
-                <img src="/logo.svg" alt={m.app_name()} className="h-7 w-auto" />
+                <Logo />
               </Link>
             </div>
             <div className="flex items-center gap-2">
@@ -126,6 +128,7 @@ function AppLayout() {
                   </Button>
                 }
               />
+              <ThemeToggle />
               <div className="xl:hidden">
                 <MenuDialog name={session.user.name} email={session.user.email} />
               </div>
