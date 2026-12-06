@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Db } from '../../db'
+import type { PushEffects } from '../push/send-push'
 import { isoDateTime } from '../../shared/dates'
 import { AppError } from '../../shared/http'
 import { currencyCode, moneyAmount, toCents } from '../../shared/money'
@@ -129,12 +130,18 @@ export async function transferRows(
   return { values, linked, fxDifference, feeCents }
 }
 
-export async function createTransfer(db: Db, userId: string, input: CreateTransferInput) {
+export async function createTransfer(
+  db: Db,
+  userId: string,
+  input: CreateTransferInput,
+  effects?: PushEffects,
+) {
   const id = crypto.randomUUID()
   const { values, linked, fxDifference, feeCents } = await transferRows(db, userId, id, input)
   const insertTransfer = db.insert(transfer).values(values)
   // One batch: the transfer and its linked entries are written together or not at all.
   if (linked.length) await db.batch([insertTransfer, db.insert(transaction).values(linked)])
   else await insertTransfer
+  await effects?.notify('transfer')
   return { id, fxDifference: fxDifference / 100, fee: feeCents === null ? null : feeCents / 100 }
 }

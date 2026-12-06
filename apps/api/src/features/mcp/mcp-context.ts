@@ -3,7 +3,7 @@ import type { Db } from '../../db'
 import type { Locale } from '../../shared/locale'
 import type { DocumentBucket } from '../documents/document-bucket'
 import type { PushConfig } from '../push/push-config'
-import type { WaitUntil } from '../push/send-push'
+import { pushEffects, type PushEffects, type WaitUntil } from '../push/send-push'
 
 /** What every MCP tool receives on ctx.context. Filled per request in mcp.routes.ts. */
 export type McpContext = MCPToolContext<{
@@ -14,3 +14,7 @@ export type McpContext = MCPToolContext<{
   waitUntil?: WaitUntil
   documents: DocumentBucket
 }>
+
+export function mcpPushEffects(ctx: McpContext): PushEffects {
+  return pushEffects(ctx.waitUntil, ctx.db, ctx.userId, ctx.locale, ctx.push)
+}
