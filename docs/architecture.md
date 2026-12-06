@@ -36,7 +36,7 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 
 ### Web (`apps/web/src/features/`)
 
-- `auth/`: also the OAuth consent card, and the anonymous client that signs a guest in. `session-gate.ts` (pure) is the one redirect decision for both `/_app` and `/onboarding`, and `session-guard.ts` is its `beforeLoad` wiring: the gates run before a page renders, so the shell only composes layout.
+- `auth/`: also the OAuth consent card, and the anonymous client that signs a guest in. `session-gate.ts` (pure) is the one redirect decision for both `/_app` and `/onboarding`, and `settings/session-guard.ts` is its `beforeLoad` wiring (in `settings/` because it reads the settings query, and `auth/` imports no feature): the gates run before a page renders, so the shell only composes layout.
 - `landing/`: the signed-out home at `/`.
 - `demo/`: the "Try the demo" button, the seed call, and `use-guest-seed.ts`, the shell hook that gives a guest its demo ledger.
 - `settings/`: also manages categories; `categories/` holds the query hooks and the category mark (`category-mark.tsx`) that settings, budgets and the movement dialog render. Also the webhooks block: the hooks the app calls when a bill falls due, and the days before it the app warns; `use-due-bill-announcement.ts` is the shell hook that fires the check once per open.

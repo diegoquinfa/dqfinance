@@ -1,9 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { redirect } from '@tanstack/react-router'
-import { settingsQuery } from '#/features/settings/settings-api'
+import { settingsQuery } from './settings-api'
 import { ApiError } from '#/shared/api'
-import { authClient } from './auth-client'
-import { appGateDecision, onboardingGateDecision, type GateDecision, type SettingsState } from './session-gate'
+import { authClient } from '#/features/auth/auth-client'
+import { appGateDecision, onboardingGateDecision, type GateDecision, type SettingsState } from '#/features/auth/session-gate'
 
 type GateArgs = { context: { queryClient: QueryClient } }
 
@@ -17,7 +17,9 @@ async function readSettings(queryClient: QueryClient): Promise<SettingsState> {
     const settings = await queryClient.fetchQuery(settingsQuery)
     return settings ? 'ready' : 'missing'
   } catch (error) {
-    return error instanceof ApiError && error.status === 401 ? 'unauthorized' : 'missing'
+    if (error instanceof ApiError && error.status === 401) return 'unauthorized'
+    // A failed request is not a missing profile: the route's error state shows it, never the wizard.
+    throw error
   }
 }
 

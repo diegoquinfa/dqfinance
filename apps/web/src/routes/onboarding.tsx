@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { onboardingGate } from '#/features/auth/session-guard'
+import { onboardingGate } from '#/features/settings/session-guard'
 import { OnboardingWizard } from '#/features/onboarding/onboarding-wizard'
 
 export const Route = createFileRoute('/onboarding')({
