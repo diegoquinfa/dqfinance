@@ -23,7 +23,7 @@ import {
   type CounterpartyKind,
   type NewCounterparty,
 } from './counterparties-api'
-import { useDebounced } from './use-debounced'
+import { useDebounced } from '#/shared/hooks/use-debounced'
 import type { CompareContact } from './compare-points'
 
 type KindFilter = CounterpartyKind | 'all'

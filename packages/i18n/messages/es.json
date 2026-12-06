@@ -759,5 +759,9 @@
   "landing_open_body": "Un solo Worker con D1 y R2. Despliégalo con un botón y tu libro vive en tu cuenta, no en la nuestra.",
   "landing_open_deploy": "Desplegar en Cloudflare",
   "landing_open_code": "Ver el código",
-  "landing_open_terminal": "O a mano"
+  "landing_open_terminal": "O a mano",
+  "route_not_found_title": "Página no encontrada",
+  "route_not_found_action": "Volver al inicio",
+  "route_error_title": "Esta página no cargó",
+  "action_retry": "Intenta de nuevo"
 }

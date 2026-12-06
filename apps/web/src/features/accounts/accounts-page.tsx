@@ -9,14 +9,15 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
 import { PageHeader, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { useBalances } from '../balances/balances-api'
-import { AddCashWalletDialog, TypeBadge, cardKinds, productTypes } from './add-dialogs'
+import { AddCashWalletDialog, TypeBadge } from './add-dialogs'
+import { cardKindLabels, productTypeLabels } from './account-options'
 import { useAccounts } from './accounts-api'
 import { brandLabel } from './card-face'
 import { bpsToPercent } from './rates'
 import { sourceKey, type SourceRef } from './sources'
 
-const typeLabel = (type: string) => productTypes.find((item) => item.value === type)?.label() ?? type
-const kindLabel = (kind: string) => cardKinds.find((item) => item.value === kind)?.label() ?? kind
+const typeLabel = (type: keyof typeof productTypeLabels) => productTypeLabels[type]()
+const kindLabel = (kind: keyof typeof cardKindLabels) => cardKindLabels[kind]()
 
 /** Every create action is a link to its page, on every screen size; the arrow says it navigates. */
 function CreateLink({

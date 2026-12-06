@@ -7,6 +7,7 @@ import { useEffect } from 'react'
 import { currentLocale, m } from '#/shared/i18n'
 import { requestOrigin } from '#/shared/request-origin'
 import { Toaster } from '#/shared/ui/sonner'
+import { ErrorState, NotFoundState } from '#/shared/ui/route-state'
 import appCss from '../styles.css?url'
 
 interface RouterContext {
@@ -46,6 +47,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     }
   },
   shellComponent: RootDocument,
+  notFoundComponent: NotFoundState,
+  errorComponent: ErrorState,
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {

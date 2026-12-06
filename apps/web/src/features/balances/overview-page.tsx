@@ -2,7 +2,7 @@ import type * as React from 'react'
 import { usePrefetchQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useRecurringExpenses } from '#/features/recurring-expenses/recurring-expenses-api'
-import { PendingRecurringExpenses } from '#/features/recurring-expenses/recurring-page'
+import { PendingRecurringExpenses } from '#/features/recurring-expenses/pending-recurring-expenses'
 import { useSettings } from '#/features/settings/settings-api'
 import { SafeToSpendCard } from '#/features/spending/safe-to-spend-card'
 import { ForecastChart } from '#/features/spending/forecast-chart'
@@ -20,24 +20,7 @@ import { BalanceChart } from './balance-chart'
 import { useBalances } from './balances-api'
 import { CalendarPeriod } from './period-totals'
 import { netWorth } from './totals'
-
-/** "Ver todo →" beside a section label. */
-export function ViewAll({
-  to,
-  search,
-}: {
-  to: '/accounts' | '/transactions' | '/recurring'
-  search?: { source?: string }
-}) {
-  return (
-    <Link to={to} search={search} className="label-mono group text-ink">
-      <span className="link-draw">{m.action_view_all()}</span>
-      <span aria-hidden className="ml-2 inline-block transition-transform duration-500 group-hover:translate-x-1">
-        →
-      </span>
-    </Link>
-  )
-}
+import { ViewAll } from './view-all'
 
 /** A row that opens a source: name and context on the left, the number on the right. */
 export function SourceRow({

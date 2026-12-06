@@ -7,7 +7,7 @@ import { EditCardDialog, EditProductDialog } from '#/features/accounts/edit-dial
 import { bpsToPercent } from '#/features/accounts/rates'
 import { sourceKey, type SourceRef } from '#/features/accounts/sources'
 import { SourceDocuments } from '#/features/documents/source-documents'
-import { SourceCosts } from '#/features/recurring-expenses/recurring-page'
+import { SourceCosts } from '#/features/recurring-expenses/source-costs'
 import { TransactionRow } from '#/features/transactions/transaction-row'
 import { useTransactions } from '#/features/transactions/transactions-api'
 import { NewTransferDialog } from '#/features/transfers/new-transfer-dialog'
@@ -23,8 +23,8 @@ import { Skeleton } from '#/shared/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import { BalanceChart } from './balance-chart'
 import { useBalances } from './balances-api'
-import { ViewAll } from './overview-page'
 import { PeriodTotals } from './period-totals'
+import { ViewAll } from './view-all'
 
 function BackToAccounts() {
   return (
