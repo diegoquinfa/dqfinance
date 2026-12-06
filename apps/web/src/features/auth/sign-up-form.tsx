@@ -19,7 +19,7 @@ export function SignUpForm() {
   const oauthFlow = isOAuthSearch(searchStr)
   // An invite link is `/sign-up?invite=<token>`; the field starts with it.
   const invite = new URLSearchParams(searchStr).get('invite') ?? ''
-  const { data: config } = useAuthConfig()
+  const { data: config, refetch: refetchConfig } = useAuthConfig()
   // The first account is always allowed: it becomes the administrator, so no code and no closed door.
   const closed = config?.registrationMode === 'closed' && !config.needsSetup
   const inviteRequired = config?.registrationMode === 'invite_only' && !config.needsSetup
@@ -57,6 +57,9 @@ export function SignUpForm() {
     }
     if (result.error) {
       setPending(false)
+      if (result.error.code === 'REGISTRATION_CLOSED' || result.error.code === 'SIGNUP_INVITE_CODE_INVALID') {
+        void refetchConfig()
+      }
       return setError(result.error.message ?? m.error_generic())
     }
     // During an OAuth flow the auth client redirects back to the agent on its own.
