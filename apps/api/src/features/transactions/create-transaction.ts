@@ -8,6 +8,7 @@ import { resolveSource, sourceColumns, sourceRef, sourceRefOf, type ResolvedSour
 import { category } from '../categories/category.schema'
 import { counterparty } from '../counterparties/counterparty.schema'
 import { assertCurrencyEnabled } from '../settings/get-settings'
+import type { PushEffects } from '../push/send-push'
 import { TRANSACTION_TYPES, transaction } from './transaction.schema'
 
 /** The short label that names a movement in a list. */
@@ -51,12 +52,15 @@ export async function createTransaction(
   userId: string,
   input: CreateTransactionInput,
   links: { recurringExpenseId?: string } = {},
+  effects?: PushEffects,
 ) {
   const [row] = await db
     .insert(transaction)
     .values({ userId, ...(await transactionValues(db, userId, input)), recurringExpenseId: links.recurringExpenseId })
     .returning()
-  return toTransactionView(row!)
+  const created = toTransactionView(row!)
+  await effects?.notify(created.type)
+  return created
 }
 
 /** Validates a movement against the user's sources, categories and contacts; the columns to write. Shared by create and update. */

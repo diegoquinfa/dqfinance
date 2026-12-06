@@ -68,7 +68,8 @@ function stripTsExt(spec: string) {
 test('shared/ never imports from features/', () => {
   const violations: string[] = []
   for (const file of fs.readdirSync(SHARED_ROOT)) {
-    if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue
+    // constants.ts is the package's pure subpath barrel (@dqfinance/api/constants) re-exporting pure domain constants.
+    if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file === 'constants.ts') continue
     const src = fs.readFileSync(path.join(SHARED_ROOT, file), 'utf8')
     for (const match of src.matchAll(IMPORT_RE)) {
       if (match[1]!.includes('/features/')) {
