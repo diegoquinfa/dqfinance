@@ -99,21 +99,35 @@ export const formBody = <T extends z.ZodType>(schema: T) =>
 
 /**
  * Validates query parameters with the use case's own schema. Query values arrive as strings, so
- * number and boolean fields are converted here, at the edge, and schemas keep their real types
- * (which is also what MCP tools advertise to agents).
+ * number and boolean fields (including optional, nullable, and defaulted wrappers) are converted
+ * here at the edge and schemas keep their real types (which MCP tools also advertise). Repeated
+ * array values are rejected with `invalid_input`.
  */
 export const queryParams = <T extends z.ZodObject>(schema: T) =>
   validator('query', (value: Record<string, string | string[]>) => parseOrThrow(schema, coerceQuery(schema, value)))
 
-function coerceQuery(schema: z.ZodObject, query: Record<string, string | string[]>) {
+function unwrapQueryField(field: unknown): unknown {
+  let current = field
+  while (
+    current instanceof z.ZodOptional ||
+    current instanceof z.ZodNullable ||
+    current instanceof z.ZodDefault
+  ) {
+    current = current.unwrap()
+  }
+  return current
+}
+
+export function coerceQuery(schema: z.ZodObject, query: Record<string, string | string[]>) {
   return Object.fromEntries(
     Object.entries(query).map(([key, raw]) => {
-      const value = Array.isArray(raw) ? raw[0] : raw
-      const field = schema.shape[key]
-      const inner = field instanceof z.ZodOptional ? field.unwrap() : field
-      if (inner instanceof z.ZodNumber && value !== '' && !Number.isNaN(Number(value))) return [key, Number(value)]
-      if (inner instanceof z.ZodBoolean && (value === 'true' || value === 'false')) return [key, value === 'true']
-      return [key, value]
+      if (Array.isArray(raw)) {
+        throw new AppError('invalid_input', 400, [{ path: [key], message: 'Expected a single query parameter value' }])
+      }
+      const inner = unwrapQueryField(schema.shape[key])
+      if (inner instanceof z.ZodNumber && raw !== '' && !Number.isNaN(Number(raw))) return [key, Number(raw)]
+      if (inner instanceof z.ZodBoolean && (raw === 'true' || raw === 'false')) return [key, raw === 'true']
+      return [key, raw]
     }),
   )
 }
