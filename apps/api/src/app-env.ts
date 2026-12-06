@@ -10,6 +10,11 @@ export type AppEnv = {
     VAPID_PUBLIC_KEY?: string
     VAPID_PRIVATE_KEY?: string
     VAPID_SUBJECT?: string
+    // Shared invite code that gates sign-up: optional secret set with `wrangler secret put`,
+    // or .dev.vars locally. Accepted in invite_only mode and defaults an unconfigured instance to invite_only.
+    SIGNUP_INVITE_CODE?: string
+    // Optional email promoted to super_admin on sign-in when an existing deployment has no super_admin yet.
+    SUPER_ADMIN_EMAIL?: string
     // Transactional email: optional. Absent or incomplete means email is off; EMAIL_PROVIDER
     // picks one provider when it is set. See features/email/email-sender.ts.
   } & EmailEnv

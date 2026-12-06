@@ -3,7 +3,7 @@ import { House, Landmark, Plus, ReceiptText, Repeat, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import type { Locale } from '#/shared/i18n'
-import { authClient } from '#/features/auth/auth-client'
+import { SUPER_ADMIN, authClient } from '#/features/auth/auth-client'
 import { useSettings } from '#/features/settings/settings-api'
 import { usePushUpdates } from '#/features/settings/push-api'
 import { setUserTimeZone } from '#/shared/dates'
@@ -56,6 +56,7 @@ const tabs = [
 
 // The menu carries what has no tab: importing a statement is a task, not a destination.
 const menuLinks = [...links, { to: '/transactions/import', label: m.transactions_import }] as const
+const adminLink = { to: '/admin', label: m.nav_admin } as const
 
 function AppLayout() {
   const { data: session, isPending } = authClient.useSession()
@@ -106,7 +107,7 @@ function AppLayout() {
     <SidebarProvider>
       {/* Desktop rail. Below `xl` the shell keeps the top bar and the bottom bar. */}
       <div className="hidden xl:block">
-        <AppSidebar />
+        <AppSidebar admin={session.user.role === SUPER_ADMIN} />
       </div>
       <SidebarInset id="main" className="min-h-dvh">
         <header className="sticky top-0 z-40 border-b border-line bg-canvas">
@@ -189,6 +190,10 @@ function AppLayout() {
 
 /** Full-screen menu with every destination as a large numbered link, at every size. */
 function MenuDialog({ name, email }: { name: string; email: string }) {
+  const { data: session } = authClient.useSession()
+  // The admin link goes right before Settings.
+  const items =
+    session?.user.role === SUPER_ADMIN ? menuLinks.flatMap<(typeof menuLinks)[number] | typeof adminLink>((link) => (link.to === '/settings' ? [adminLink, link] : [link])) : menuLinks
   const [open, setOpen] = useState(false)
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -205,7 +210,7 @@ function MenuDialog({ name, email }: { name: string; email: string }) {
           </div>
           <nav aria-label={m.nav_main()} className="container-page flex-1 overflow-y-auto py-6">
             <ul className="divide-y divide-line border-y border-line">
-              {menuLinks.map((link, index) => (
+              {items.map((link, index) => (
                 <li key={link.to}>
                   <Link
                     to={link.to}

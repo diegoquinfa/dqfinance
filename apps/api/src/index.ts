@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import type { AppEnv } from './app-env'
 import { createDb, schema } from './db'
 import { accountsRoutes } from './features/accounts/accounts.routes'
+import { adminRoutes } from './features/admin/admin.routes'
+import { createDbAuthAccess } from './features/admin/auth-access'
 import { createAuth } from './features/auth/auth'
 import { authConfigRoutes } from './features/auth/auth-config.routes'
 import { calendarRoutes } from './features/calendar/calendar.routes'
@@ -30,25 +32,33 @@ import { onError } from './shared/http'
 import { resolveLocale } from './shared/locale'
 
 const app = new Hono<AppEnv>()
-  // Public flags the web reads before anyone signs in.
-  .route('/api/auth-config', authConfigRoutes)
   .use(async (c, next) => {
     // Per request, never cached per isolate: Better Auth starts D1 I/O on init, and Workers
     // hang when a request awaits I/O that belongs to another request.
-    const db = createDb(c.env.DB)
-    c.set('db', db)
-    c.set(
-      'auth',
-      createAuth(c.env, new URL(c.req.url).origin, drizzleAdapter(db, { provider: 'sqlite', schema }), (from, to) =>
-        // A guest that signs up keeps what it recorded: the ledger moves to the new account.
-        moveGuestData(db, from, to),
-      ),
-    )
     c.set('locale', resolveLocale(c.req.header('accept-language')))
+    if (c.env?.DB) {
+      const db = createDb(c.env.DB)
+      c.set('db', db)
+      c.set(
+        'auth',
+        createAuth(
+          c.env,
+          new URL(c.req.url).origin,
+          drizzleAdapter(db, { provider: 'sqlite', schema }),
+          (from, to) =>
+            // A guest that signs up keeps what it recorded: the ledger moves to the new account.
+            moveGuestData(db, from, to),
+          createDbAuthAccess(db, c.env),
+        ),
+      )
+    }
     await next()
   })
+  // Public flags the web reads before anyone signs in.
+  .route('/api/auth-config', authConfigRoutes)
   // Better Auth serves sign-in, OAuth 2.1 endpoints, JWKS and the RFC 8414 / RFC 9728 discovery documents.
   .on(['GET', 'POST'], ['/api/auth/*', '/.well-known/*'], (c) => c.var.auth.handler(c.req.raw))
+  .route('/api/admin', adminRoutes)
   .route('/api/settings', settingsRoutes)
   .route('/api/onboarding', onboardingRoutes)
   .route('/api/accounts', accountsRoutes)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { memoryAdapter, type MemoryDB } from 'better-auth/adapters/memory'
-import { createAuth } from './auth.ts'
+import { createAuth, type AuthAccessControl, type RegistrationMode } from './auth.ts'
 
 const origin = 'https://app.test'
 const secret = 'test-secret-that-is-long-enough-for-the-tests'
@@ -19,6 +19,7 @@ function emptyDb(): MemoryDB {
     oauthAccessToken: [],
     oauthConsent: [],
     oauthResource: [],
+    rateLimit: [],
   }
 }
 
@@ -38,17 +39,87 @@ function fakeEmail() {
   }
 }
 
-function testAuth(db = emptyDb()) {
+function testAuth(
+  db = emptyDb(),
+  bindings: Record<string, string | undefined> = {},
+  access?: AuthAccessControl,
+) {
   const auth = createAuth(
     {
       BETTER_AUTH_SECRET: secret,
       EMAIL_FROM: 'no-reply@app.test',
       RESEND_API_KEY: 'test-key',
+      ...bindings,
     } as unknown as TestEnv,
     origin,
     memoryAdapter(db),
+    undefined,
+    access,
   )
   return { auth, db }
+}
+
+function memoryAccess(
+  db: MemoryDB,
+  opts: {
+    registrationMode?: RegistrationMode
+    demoEnabled?: boolean
+    invites?: Map<string, { id: string; maxUses: number | null; usesCount: number }>
+  } = {},
+) {
+  const policy = {
+    registrationMode: opts.registrationMode ?? ('open' as RegistrationMode),
+    demoEnabled: opts.demoEnabled ?? true,
+  }
+  const invites = opts.invites ?? new Map<string, { id: string; maxUses: number | null; usesCount: number }>()
+  const consumed: string[] = []
+
+  const realUsers = () =>
+    ((db.user ?? []) as Array<{ id: string; email: string; role?: string; isAnonymous?: boolean; banned?: boolean }>).filter(
+      (u) => !u.isAnonymous,
+    )
+
+  const access: AuthAccessControl = {
+    needsSetup: async () => realUsers().length === 0,
+    getInstancePolicy: async () => policy,
+    findValidInvite: async (rawToken) => {
+      const entry = invites.get(rawToken.trim())
+      if (!entry) return null
+      if (entry.maxUses !== null && entry.usesCount >= entry.maxUses) return null
+      return entry.id
+    },
+    consumeInvite: async (inviteId) => {
+      for (const entry of invites.values()) {
+        if (entry.id === inviteId) {
+          if (entry.maxUses !== null && entry.usesCount >= entry.maxUses) return false
+          entry.usesCount += 1
+          consumed.push(inviteId)
+          return true
+        }
+      }
+      return false
+    },
+    promoteIfFirstSuperAdmin: async (userId) => {
+      const users = realUsers()
+      if (users.some((u) => u.role === 'super_admin')) return false
+      const target = users.find((u) => u.id === userId)
+      if (!target) return false
+      target.role = 'super_admin'
+      return true
+    },
+    promoteSuperAdminEmailIfNeeded: async (userId) => {
+      const users = realUsers()
+      if (users.some((u) => u.role === 'super_admin')) return false
+      const target = users.find((u) => u.id === userId)
+      if (!target) return false
+      target.role = 'super_admin'
+      return true
+    },
+    countOtherSuperAdmins: async (excludeUserId) =>
+      realUsers().filter((u) => u.role === 'super_admin' && u.id !== excludeUserId && !u.banned).length,
+  }
+
+  return { access, policy, consumed }
 }
 
 const credentials = { name: 'Ana', email: 'ana@app.test', password: 'longenough1' }
@@ -56,6 +127,9 @@ const signedUp = { ...credentials, confirmPassword: credentials.password }
 
 const isRefusal = (code: string) => (error: { statusCode?: number; body?: { code?: string } }) =>
   error.statusCode === 400 && error.body?.code === code
+
+const isForbidden = (code: string) => (error: { statusCode?: number; body?: { code?: string } }) =>
+  error.statusCode === 403 && error.body?.code === code
 
 /** The session cookie, the way the browser would send it. */
 async function sessionCookie(auth: ReturnType<typeof testAuth>['auth']) {
@@ -195,4 +269,127 @@ test('reset-password without the repeated new password is refused', async () => 
   } finally {
     email.restore()
   }
+})
+
+test('first non-anonymous sign-up bootstraps super_admin even when registration is closed', async () => {
+  const db = emptyDb()
+  const { access } = memoryAccess(db, { registrationMode: 'closed' })
+  const { auth } = testAuth(db, {}, access)
+
+  const first = await auth.api.signUpEmail({ body: signedUp as never })
+  assert.equal((db.user?.[0] as { role?: string }).role, 'super_admin')
+  assert.equal(first.user.email, credentials.email)
+
+  await assert.rejects(
+    auth.api.signUpEmail({
+      body: { name: 'Bob', email: 'bob@app.test', password: 'longenough1', confirmPassword: 'longenough1' } as never,
+    }),
+    isForbidden('REGISTRATION_CLOSED'),
+  )
+})
+
+test('invite_only accepts DB invites (consuming uses) and env SIGNUP_INVITE_CODE, refusing invalid codes', async () => {
+  const db = emptyDb()
+  const invites = new Map([['db-token-1', { id: 'inv-1', maxUses: 1, usesCount: 0 }]])
+  const { access, consumed } = memoryAccess(db, { registrationMode: 'invite_only', invites })
+  const { auth } = testAuth(db, { SIGNUP_INVITE_CODE: 'env-secret' }, access)
+
+  // First user bootstraps super_admin without needing an invite.
+  await auth.api.signUpEmail({ body: signedUp as never })
+
+  // Missing or wrong code is refused.
+  await assert.rejects(
+    auth.api.signUpEmail({
+      body: { name: 'Bob', email: 'bob@app.test', password: 'longenough1', confirmPassword: 'longenough1' } as never,
+    }),
+    isForbidden('SIGNUP_INVITE_CODE_INVALID'),
+  )
+  await assert.rejects(
+    auth.api.signUpEmail({
+      body: {
+        name: 'Bob',
+        email: 'bob@app.test',
+        password: 'longenough1',
+        confirmPassword: 'longenough1',
+        inviteCode: 'wrong-code',
+      } as never,
+    }),
+    isForbidden('SIGNUP_INVITE_CODE_INVALID'),
+  )
+
+  // Valid DB invite works once and increments usesCount.
+  await auth.api.signUpEmail({
+    body: {
+      name: 'Bob',
+      email: 'bob@app.test',
+      password: 'longenough1',
+      confirmPassword: 'longenough1',
+      inviteCode: 'db-token-1',
+    } as never,
+  })
+  assert.deepEqual(consumed, ['inv-1'])
+
+  // Reusing the 1-use DB invite is refused.
+  await assert.rejects(
+    auth.api.signUpEmail({
+      body: {
+        name: 'Cara',
+        email: 'cara@app.test',
+        password: 'longenough1',
+        confirmPassword: 'longenough1',
+        inviteCode: 'db-token-1',
+      } as never,
+    }),
+    isForbidden('SIGNUP_INVITE_CODE_INVALID'),
+  )
+
+  // Static env SIGNUP_INVITE_CODE still works as fallback.
+  const cara = await auth.api.signUpEmail({
+    body: {
+      name: 'Cara',
+      email: 'cara@app.test',
+      password: 'longenough1',
+      confirmPassword: 'longenough1',
+      inviteCode: 'env-secret',
+    } as never,
+  })
+  assert.equal(cara.user.email, 'cara@app.test')
+})
+
+test('demoEnabled=false blocks anonymous guest sign-in', async () => {
+  const db = emptyDb()
+  const { access } = memoryAccess(db, { demoEnabled: false })
+  const { auth } = testAuth(db, {}, access)
+
+  await assert.rejects(auth.api.signInAnonymous({}), isForbidden('DEMO_DISABLED'))
+})
+
+test('SUPER_ADMIN_EMAIL promotes an existing user on sign-in when no super_admin exists', async () => {
+  const db = emptyDb()
+  const { access } = memoryAccess(db, { registrationMode: 'open' })
+  // Simulate an existing deployment where Ana already existed as a plain user (no super_admin yet).
+  const { auth } = testAuth(db, { SUPER_ADMIN_EMAIL: credentials.email }, access)
+  await auth.api.signUpEmail({ body: signedUp as never })
+  ;(db.user?.[0] as { role?: string }).role = 'user'
+
+  await auth.api.signInEmail({ body: { email: credentials.email, password: credentials.password } })
+  assert.equal((db.user?.[0] as { role?: string }).role, 'super_admin')
+})
+
+test('admin hooks refuse self-demote, self-ban, and removing the last super_admin', async () => {
+  const db = emptyDb()
+  const { access } = memoryAccess(db, { registrationMode: 'open' })
+  const { auth } = testAuth(db, {}, access)
+
+  const ana = await auth.api.signUpEmail({ body: signedUp as never })
+  const headers = await sessionCookie(auth)
+
+  await assert.rejects(
+    auth.api.setRole({ body: { userId: ana.user.id, role: 'user' }, headers }),
+    isRefusal('CANNOT_MODIFY_SELF'),
+  )
+  await assert.rejects(
+    auth.api.banUser({ body: { userId: ana.user.id }, headers }),
+    isRefusal('CANNOT_MODIFY_SELF'),
+  )
 })

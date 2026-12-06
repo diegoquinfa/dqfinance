@@ -6,6 +6,7 @@ import { currentLocale, localeNames, m, switchLocale, type Locale } from '#/shar
 import { Button } from '#/shared/ui/button'
 import { Section } from '#/shared/ui/page'
 import { authClient } from '#/features/auth/auth-client'
+import { signUpOffered, useAuthConfig } from '#/features/auth/auth-config-api'
 import { DemoButton } from '#/features/demo/demo-button'
 import { AgentChat } from './agent-chat'
 import { ConnectSteps } from './connect-steps'
@@ -28,6 +29,10 @@ import { ScrollStatement } from './scroll-statement'
 export function LandingPage() {
   const year = new Date().getFullYear()
   const navigate = useNavigate()
+  // The demo appears once the server says it is on; "Create an account" stays unless registration is closed.
+  const { data: config } = useAuthConfig()
+  const demo = Boolean(config?.demoEnabled)
+  const signUp = signUpOffered(config)
   // A signed-in visitor goes to the app, as before. The check runs in the browser, so the page
   // can be rendered on the server for the crawlers that read it.
   useEffect(() => {
@@ -51,9 +56,11 @@ export function LandingPage() {
               {m.auth_submit_sign_in()}
             </Link>
             {/* On a phone the top bar keeps sign in; the hero right below carries the create-account call. */}
-            <Button variant="outline" size="sm" asChild className="hidden sm:inline-flex">
-              <Link to="/sign-up">{m.auth_submit_sign_up()}</Link>
-            </Button>
+            {signUp && (
+              <Button variant="outline" size="sm" asChild className="hidden sm:inline-flex">
+                <Link to="/sign-up">{m.auth_submit_sign_up()}</Link>
+              </Button>
+            )}
           </div>
         </div>
         <span aria-hidden className="scroll-progress absolute inset-x-0 -bottom-px h-px bg-signal" />
@@ -78,10 +85,12 @@ export function LandingPage() {
                 {m.landing_hero_body()}
               </p>
               <div className="animate-rise flex flex-wrap items-start gap-3" style={{ animationDelay: '850ms' }}>
-                <DemoButton />
-                <Button variant="outline" asChild>
-                  <Link to="/sign-up">{m.auth_submit_sign_up()}</Link>
-                </Button>
+                {demo && <DemoButton />}
+                {signUp && (
+                  <Button variant="outline" asChild>
+                    <Link to="/sign-up">{m.auth_submit_sign_up()}</Link>
+                  </Button>
+                )}
               </div>
             </div>
             <div className="animate-rise lg:col-span-5" style={{ animationDelay: '500ms' }}>
@@ -159,10 +168,12 @@ export function LandingPage() {
               </h2>
               <p className="max-w-xl text-base text-muted-foreground">{m.landing_final_body()}</p>
               <div className="flex flex-wrap items-start gap-3">
-                <DemoButton />
-                <Button variant="outline" asChild>
-                  <Link to="/sign-up">{m.auth_submit_sign_up()}</Link>
-                </Button>
+                {demo && <DemoButton />}
+                {signUp && (
+                  <Button variant="outline" asChild>
+                    <Link to="/sign-up">{m.auth_submit_sign_up()}</Link>
+                  </Button>
+                )}
               </div>
             </Reveal>
           </div>
