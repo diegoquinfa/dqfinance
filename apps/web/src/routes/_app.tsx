@@ -7,6 +7,7 @@ import { authClient } from '#/features/auth/auth-client'
 import { appGate } from '#/features/settings/session-guard'
 import { useSettings } from '#/features/settings/settings-api'
 import { usePushUpdates } from '#/features/settings/push-api'
+import { ApiError } from '#/shared/api'
 import { setUserTimeZone } from '#/shared/dates'
 import { useGuestSeed } from '#/features/demo/use-guest-seed'
 import { useDueBillAnnouncement } from '#/features/settings/use-due-bill-announcement'
@@ -83,9 +84,10 @@ function AppLayout() {
   setUserTimeZone(settings.data?.timezone)
 
   // `beforeLoad` owns the redirects; this covers only the session settling in the client store,
-  // and the moment it ends mid-visit (sign-out).
+  // and the moment it ends mid-visit (sign-out, or a settings refetch that finds the session expired).
   if (isPending) return <div className="min-h-dvh" aria-busy="true" />
   if (!session) return <Navigate to="/sign-in" />
+  if (settings.error instanceof ApiError && settings.error.status === 401) return <Navigate to="/sign-in" />
 
   return (
     <SidebarProvider>
