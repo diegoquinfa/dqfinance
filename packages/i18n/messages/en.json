@@ -759,5 +759,9 @@
   "landing_open_body": "One Worker with D1 and R2. Deploy it with one button, and your ledger lives in your account, not ours.",
   "landing_open_deploy": "Deploy to Cloudflare",
   "landing_open_code": "Read the code",
-  "landing_open_terminal": "Or by hand"
+  "landing_open_terminal": "Or by hand",
+  "route_not_found_title": "Page not found",
+  "route_not_found_action": "Go home",
+  "route_error_title": "This page did not load",
+  "action_retry": "Try again"
 }
