@@ -53,6 +53,8 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 
 `shared/api.ts` is the single Hono RPC client, with `unwrap()`.
 
+Every query key starts with a root from `shared/query-keys.ts`. A mutation refreshes data only through `invalidateFor(queryClient, change)` in `shared/invalidation.ts`, whose graph says which roots each kind of write makes stale; `invalidation.test.ts` fails when a root is left out of it.
+
 ## Dependency order
 
 A feature imports only from features earlier in this order:
@@ -60,17 +62,19 @@ A feature imports only from features earlier in this order:
 ```
 categories → settings → accounts → onboarding → documents → counterparties → expected-incomes
            → transactions → recurring-expenses → balances → balance-adjustments → transfers → calendar
-           → card-statements → savings-goals → spending → webhooks → budgets → demo → landing → scheduled
+           → card-statements → savings-goals → spending → webhooks → budgets → demo → landing → scheduled → mcp
 ```
 
-`auth/` is a foundation in both apps (the API's `mcp/` and `push/` too), outside the order: any feature may import it. `settings/` sits at the front because most features read it; importing it is still following the order. `landing/` is the signed-out leaf: it composes `auth/` and `demo/`, and no feature imports it.
+`auth/` is a foundation in both apps (the API's `email/` and `push/` too), outside the order: any feature may import them. `mcp/` is a leaf adapter at the end of the API order — no other feature may import from `features/mcp/` (`McpContext` lives in `shared/mcp-context.ts`). `settings/` sits at the front because most features read it; importing it is still following the order. `landing/` is the web's signed-out leaf: it composes `auth/` and `demo/`, and no feature imports it.
 
-The API's `demo/` writes the rows of every feature's tables, so it sits last; the composition root (`index.ts`) wires its guest handoff, which keeps `auth/` from importing a feature.
+The API's `demo/` writes the rows of every feature's tables, so it sits near the end; the composition root (`index.ts`) wires its guest handoff, which keeps `auth/` from importing a feature.
 
-Six dependencies the order cannot express, the first two long-standing:
+The API's dependency order and explicit cross-order exceptions are enforced in CI by `apps/api/src/test/feature-boundaries.test.ts`:
 
 - **Table definitions point both ways.** A `*.schema.ts` declares foreign keys into another feature's tables, and the queries that read those tables import them the same way: `transactions/transaction.schema.ts` references `recurring-expenses` and `transfers`, and `balances/get-balances.ts` reads the `transfer` and `balance_adjustment` tables. Read these as data references; the order governs each feature's logic.
-- **The API's `categories/` reads the `transaction` table.** `delete-category` and `merge-categories` need to know whether a category still holds movements, so they read the `transaction` table. It is a data reference, like the table definitions that point both ways; the order still governs the feature's logic.
+- **The API's `accounts/update-product.ts` checks currency-lock references.** Changing a product's currency is refused when movements exist on it, so `update-product.ts` reads `transaction`, `transfer`, and `balance_adjustment` schemas.
+- **The API's `categories/` reads tables that reference a category.** `delete-category` and `merge-categories` check or reassign rows in `transaction`, `recurring_expense`, and `budget` schemas.
+- **The API's `counterparties/` aggregates movements per contact.** `list-counterparties` and `get-counterparty` read `transactions/transaction.schema` and `transactions/card-currency` to compute contact totals.
 - **The web `accounts/` and `balances/` slices reference each other.** `balances/` renders the account rows and the source detail page, and `accounts/sources.ts` reads balances through `balances-api`. Unwinding it means moving the source list and the balance query into `shared/`.
 - **The web `balances/`, `transfers/` and `accounts/` slices reference each other.** `balances/source-page.tsx` opens `transfers/new-transfer-dialog`, which pulls `accounts/sources`, and `accounts/new-pocket-page.tsx` creates a transfer through `transfers/transfers-api` to move money into a pocket, so `balances → transfers → accounts → balances` is a cycle the order cannot express. It is safe because no module runs anything at import time. Nothing else may add edges across the order.
 - **The web `counterparties/` and `transactions/` slices reference each other.** `counterparties/contact-page.tsx` renders the shared movement row and reads the contact list, and `transactions/new-transaction-dialog.tsx` reads the contact list to offer it, so `transactions → counterparties → transactions` is a cycle the order cannot express. It is safe because no module runs anything at import time. Unwinding it means moving `TransactionRow` into `shared/`.
