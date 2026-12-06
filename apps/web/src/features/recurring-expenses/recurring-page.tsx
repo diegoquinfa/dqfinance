@@ -26,6 +26,7 @@ import { Eyebrow, PageHeader, Section, rowsClass } from '#/shared/ui/page'
 import { frequencies, NewRecurringForm } from './new-recurring-form'
 import { PendingRecurringExpenses } from './pending-recurring-expenses'
 import { useDeleteRecurring, useRecurringExpenses } from './recurring-expenses-api'
+import { firstRecurringError } from './recurring-outcome'
 import { monthlyTotal } from './monthly-total'
 import { MonthlyTotalLabel } from './monthly-total-label'
 
@@ -169,7 +170,7 @@ export function RecurringPage() {
 }
 
 function confirmOrSkipError(...errors: (Error | null)[]) {
-  const error = errors.find(Boolean)
+  const error = firstRecurringError(...errors)
   if (!error) return null
   return (
     <p role="alert" className="text-sm text-destructive">

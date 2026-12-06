@@ -22,15 +22,13 @@ import {
   type ProductInput,
 } from './accounts-api'
 import { productTypes } from './account-options'
+import { planNewAccount, sameName } from './plan-new-account'
 import { percentToBps } from './rates'
 import { suggestedBanks } from './suggested-banks'
 
 /** The sentinel of the existing-account select: it reveals the field that creates the row instead. */
 const NEW = 'new'
 const FORM_ID = 'new-account-form'
-
-/** A bank name matches without case or accent: "bancolombia" is "Bancolombia". */
-const sameName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0
 
 /**
  * #7: a whole account as a page. The opening balance is the first and largest field, and it is
@@ -96,33 +94,35 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
     try {
       const name = text.trim()
       const productName = String(form.get('productName') ?? '').trim() || typeLabel
-      let chosenBank = matchedBank?.id
+      const opening = Number(form.get('openingBalance') ?? 0)
+      const plan = planNewAccount({
+        name,
+        matchedBankId: matchedBank?.id,
+        createdBank: createdBank ?? undefined,
+        accountChoice,
+        creatingAccount,
+        createdAccount: createdAccount ?? undefined,
+        openingBalance: opening,
+      })
+      let chosenBank = plan.bankId
       if (!chosenBank) {
         // A retry after a partial failure reuses what the first attempt created.
-        if (createdBank && sameName(createdBank.name, name)) {
-          chosenBank = createdBank.id
-        } else {
-          const row = await createBank.mutateAsync({ name })
-          setCreatedBank({ id: row.id, name })
-          chosenBank = row.id
-          created.push(m.toast_bank_created())
-        }
+        const row = await createBank.mutateAsync({ name })
+        setCreatedBank({ id: row.id, name })
+        chosenBank = row.id
+        created.push(m.toast_bank_created())
       }
-      let chosenAccount = creatingAccount ? undefined : accountChoice
+      let chosenAccount = plan.accountId
       if (!chosenAccount) {
-        if (createdAccount && createdAccount.bankId === chosenBank) {
-          chosenAccount = createdAccount.id
-        } else {
-          const last4 = String(form.get('last4') ?? '').trim()
-          const row = await createBankAccount.mutateAsync({
-            bankId: chosenBank,
-            name: productName,
-            last4: last4 || undefined,
-          })
-          setCreatedAccount({ id: row.id, bankId: chosenBank })
-          chosenAccount = row.id
-          created.push(m.toast_account_created())
-        }
+        const last4 = String(form.get('last4') ?? '').trim()
+        const row = await createBankAccount.mutateAsync({
+          bankId: chosenBank,
+          name: productName,
+          last4: last4 || undefined,
+        })
+        setCreatedAccount({ id: row.id, bankId: chosenBank })
+        chosenAccount = row.id
+        created.push(m.toast_account_created())
       }
       const rate = String(form.get('annualRate')).trim()
       const product = await createProduct.mutateAsync({
@@ -134,8 +134,7 @@ export function NewAccountPage({ bankId, bankAccountId }: { bankId?: string; ban
       })
       created.push(m.toast_product_created())
 
-      const opening = Number(form.get('openingBalance') ?? 0)
-      if (opening !== 0) {
+      if (plan.adjustBalance) {
         await adjust.mutateAsync({ source: { type: 'product', id: product.id }, observedBalance: opening, expectedBalance: 0 })
         created.push(m.toast_balance_adjusted())
       }
