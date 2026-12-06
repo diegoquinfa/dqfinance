@@ -2,7 +2,7 @@ import { and, eq, isNull, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Db } from '../../db'
 import { isoDateTime } from '../../shared/dates'
-import { AppError, found } from '../../shared/http'
+import { AppError, found } from '../../shared/errors'
 import type { PushEffects } from '../push/send-push'
 import { transfer } from './transfer.schema'
 
