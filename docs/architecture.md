@@ -52,6 +52,8 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 
 `shared/api.ts` is the single Hono RPC client, with `unwrap()`.
 
+Every query key starts with a root from `shared/query-keys.ts`. A mutation refreshes data only through `invalidateFor(queryClient, change)` in `shared/invalidation.ts`, whose graph says which roots each kind of write makes stale; `invalidation.test.ts` fails when a root is left out of it.
+
 ## Dependency order
 
 A feature imports only from features earlier in this order:

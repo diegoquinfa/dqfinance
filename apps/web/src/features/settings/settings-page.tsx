@@ -23,6 +23,7 @@ import {
 } from '#/features/categories/category-mark'
 import { currenciesByLabel, currencyLabel } from '#/shared/currencies'
 import { m } from '#/shared/i18n'
+import { invalidateFor } from '#/shared/invalidation'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -419,12 +420,7 @@ export function SettingsPage() {
                 value={settings.data.timezone}
                 onValueChange={(timezone) =>
                   saveTimezone.mutate({ timezone }, {
-                    onSuccess: () => {
-                      for (const key of [
-                        'transactions', 'import-preview', 'counterparties', 'recurring-expenses',
-                        'budgets', 'savings-goals', 'expected-incomes', 'safe-to-spend', 'forecast',
-                      ]) void queryClient.invalidateQueries({ queryKey: [key] })
-                    },
+                    onSuccess: () => void invalidateFor(queryClient, 'allUserData'),
                   })
                 }
               />

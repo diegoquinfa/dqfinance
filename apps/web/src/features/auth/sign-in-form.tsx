@@ -13,6 +13,7 @@ import { authClient, isOAuthFlow } from './auth-client'
 import { AuthLink } from './auth-link'
 import { LocaleSwitch } from './locale-switch'
 import { MIN_PASSWORD_LENGTH } from './password-rule'
+import { queryKeys } from '#/shared/query-keys'
 
 export function SignInForm() {
   const navigate = useNavigate()
@@ -21,7 +22,7 @@ export function SignInForm() {
   const [pending, setPending] = useState(false)
   // The reset link is only worth offering when the server can send one.
   const { data: config } = useQuery({
-    queryKey: ['auth-config'],
+    queryKey: [queryKeys.authConfig],
     queryFn: async () => await unwrap(api.api['auth-config'].$get()),
     staleTime: 5 * 60_000,
   })
