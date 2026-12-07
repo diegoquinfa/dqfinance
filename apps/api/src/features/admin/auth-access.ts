@@ -79,21 +79,6 @@ export function createDbAuthAccess(db: Db, env: AccessEnv): AuthAccessControl {
       return promoted !== undefined
     },
 
-    promoteSuperAdminEmailIfNeeded: async (userId: string) => {
-      const promoted = await db
-        .update(user)
-        .set({ role: 'super_admin' })
-        .where(
-          and(
-            eq(user.id, userId),
-            sql`not exists (select 1 from user where role = 'super_admin' and coalesce(is_anonymous, 0) = 0)`,
-          ),
-        )
-        .returning({ id: user.id })
-        .get()
-      return promoted !== undefined
-    },
-
     countOtherSuperAdmins: async (excludeUserId: string) => {
       const row = await db
         .select({ count: sql<number>`count(*)` })

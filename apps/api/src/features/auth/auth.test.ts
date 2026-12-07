@@ -112,14 +112,6 @@ function memoryAccess(
       target.role = 'super_admin'
       return true
     },
-    promoteSuperAdminEmailIfNeeded: async (userId) => {
-      const users = realUsers()
-      if (users.some((u) => u.role === 'super_admin')) return false
-      const target = users.find((u) => u.id === userId)
-      if (!target) return false
-      target.role = 'super_admin'
-      return true
-    },
     countOtherSuperAdmins: async (excludeUserId) =>
       realUsers().filter((u) => u.role === 'super_admin' && u.id !== excludeUserId && !u.banned).length,
   }

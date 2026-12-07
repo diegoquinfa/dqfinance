@@ -32,10 +32,11 @@ export type AuthAccessControl = {
   consumeInvite: (inviteId: string) => Promise<boolean>
   /** Gives a reserved use back when the sign-up it was taken for created no user; never drops below zero. */
   releaseInvite: (inviteId: string) => Promise<void>
-  /** Atomically promotes a user to super_admin only if no super_admin exists yet. */
+  /**
+   * Atomically promotes a user to super_admin only if no super_admin exists yet. Used for the first real
+   * user and for SUPER_ADMIN_EMAIL; the hook compares the email before calling it.
+   */
   promoteIfFirstSuperAdmin: (userId: string) => Promise<boolean>
-  /** Promotes a user to super_admin when SUPER_ADMIN_EMAIL matches and no super_admin exists yet. */
-  promoteSuperAdminEmailIfNeeded: (userId: string, email: string) => Promise<boolean>
   /** Counts active (non-anonymous, non-banned) super_admins other than `excludeUserId`. */
   countOtherSuperAdmins: (excludeUserId: string) => Promise<number>
 }
@@ -242,7 +243,7 @@ function createHooks(
       }
 
       if (superAdminEmail && createdUser.email.toLowerCase() === superAdminEmail) {
-        await access.promoteSuperAdminEmailIfNeeded(createdUser.id, createdUser.email)
+        await access.promoteIfFirstSuperAdmin(createdUser.id)
       }
       return
     }
@@ -250,7 +251,7 @@ function createHooks(
     if (ctx.path === SIGN_IN_PATH && superAdminEmail) {
       const signedInUser = ctx.context.newSession?.user
       if (signedInUser && signedInUser.email.toLowerCase() === superAdminEmail) {
-        await access.promoteSuperAdminEmailIfNeeded(signedInUser.id, signedInUser.email)
+        await access.promoteIfFirstSuperAdmin(signedInUser.id)
       }
     }
   })
