@@ -16,6 +16,7 @@ Folders whose name says what they own are not listed below.
 
 ### API (`apps/api/src/features/`)
 
+- `admin/`: instance-level registration mode (`open` | `invite_only` | `closed`), demo toggle (`demoEnabled`), and SHA-256-hashed invite links (`/api/admin/settings`, `/api/admin/invites`). `invite-rules.ts` (pure) derives invite lifecycle status and hashes tokens; `auth-access.ts` wires D1 access hooks into `createAuth` at `index.ts` so `auth/` stays independent.
 - `onboarding/`: the wizard's single write (settings, currencies, categories, cash wallet).
 - `demo/`: the demo ledger a guest finds when it signs in. `demo-ledger.ts` (pure) is the plan — the months, the movements and the transfers; `seed-demo.ts` writes it in one batch; `move-guest-data.ts` moves a guest's ledger to the account it becomes when it signs up.
 - `accounts/`: banks, bank accounts, products, cash wallets, and cards. `source.ts` is the one place for where money is: ownership checks, currency, and the three-nullable-FK shape. `product-yield.ts` (pure) estimates what a product's balance earns from its annual rate.
@@ -37,6 +38,7 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 ### Web (`apps/web/src/features/`)
 
 - `auth/`: also the OAuth consent card, and the anonymous client that signs a guest in. `session-gate.ts` (pure) is the one redirect decision for both `/_app` and `/onboarding`, and `settings/session-guard.ts` is its `beforeLoad` wiring (in `settings/` because it reads the settings query, and `auth/` imports no feature): the gates run before a page renders, so the shell only composes layout.
+- `admin/`: the super-admin console at `/admin` (registration mode, demo toggle, invites, and users).
 - `landing/`: the signed-out home at `/`, the only feature that imports `demo/`.
 - `demo/`: the "Try the demo" button, the seed call, and `use-guest-seed.ts`, the shell hook that gives a guest its demo ledger.
 - `onboarding/`: the first-run wizard.
@@ -60,7 +62,7 @@ Every query key starts with a root from `shared/query-keys.ts`. A mutation refre
 A feature imports only from features earlier in this order:
 
 ```
-categories → settings → accounts → onboarding → documents → counterparties → expected-incomes
+admin → categories → settings → accounts → onboarding → documents → counterparties → expected-incomes
            → transactions → recurring-expenses → balances → balance-adjustments → transfers → calendar
            → card-statements → savings-goals → spending → webhooks → budgets → demo → landing → scheduled → mcp
 ```

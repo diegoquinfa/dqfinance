@@ -9,6 +9,7 @@ import {
   ReceiptText,
   Repeat,
   Settings,
+  ShieldCheck,
   Users,
 } from 'lucide-react'
 import { m } from '#/shared/i18n'
@@ -29,17 +30,23 @@ const destinations = [
   { to: '/savings', label: m.nav_savings, icon: PiggyBank, inRail: true, inTabs: false, inMenu: true },
   { to: '/budgets', label: m.nav_budgets, icon: ChartNoAxesColumn, inRail: true, inTabs: false, inMenu: true },
   { to: '/contacts', label: m.nav_contacts, icon: Users, inRail: true, inTabs: false, inMenu: true },
+  { to: '/admin', label: m.nav_admin, icon: ShieldCheck, inRail: true, inTabs: false, inMenu: true, adminOnly: true },
   { to: '/settings', label: m.nav_settings, icon: Settings, inRail: true, inTabs: false, inMenu: true },
 ] as const
 
+const visible = (admin: boolean) =>
+  destinations.filter((destination) => !('adminOnly' in destination) || admin)
+
 /** The desktop rail: every destination, in reading order. */
-export const rail = destinations.filter((destination) => destination.inRail)
+export const rail = visible(false).filter((destination) => destination.inRail)
+export const railFor = (admin: boolean) => visible(admin).filter((destination) => destination.inRail)
 
 /** The four people open daily; the bottom bar has room for no more. */
 export const tabs = destinations.filter((destination) => destination.inTabs)
 
 /** Importing a statement is a task, not a destination, so the menu lists it after the rest. */
-export const menu = [
-  ...destinations.filter((destination) => destination.inMenu && destination.to !== '/transactions/import'),
-  ...destinations.filter((destination) => destination.inMenu && destination.to === '/transactions/import'),
+export const menuFor = (admin: boolean) => [
+  ...visible(admin).filter((destination) => destination.inMenu && destination.to !== '/transactions/import'),
+  ...visible(admin).filter((destination) => destination.inMenu && destination.to === '/transactions/import'),
 ]
+export const menu = menuFor(false)

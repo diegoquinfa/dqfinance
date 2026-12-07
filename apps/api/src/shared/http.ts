@@ -2,9 +2,9 @@ import type { Context, Env } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { validator } from 'hono/validator'
 import { z } from 'zod'
-import { AppError, ERROR_CODES, errorMessage, found, type ErrorCode } from './errors'
-import type { Locale } from './locale'
-import { log } from './log'
+import { AppError, ERROR_CODES, errorMessage, found, type ErrorCode } from './errors.ts'
+import type { Locale } from './locale.ts'
+import { log } from './log.ts'
 
 export { AppError, ERROR_CODES, errorMessage, found, type ErrorCode }
 

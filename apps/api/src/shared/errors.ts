@@ -53,6 +53,9 @@ export const ERROR_CODES = [
   'transaction_not_found',
   'transaction_from_transfer',
   'statement_dates_required',
+  'forbidden',
+  'invite_not_found',
+  'demo_disabled',
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import type { Locale } from '#/shared/i18n'
-import { authClient } from '#/features/auth/auth-client'
+import { SUPER_ADMIN, authClient } from '#/features/auth/auth-client'
 import { appGate } from '#/features/settings/session-guard'
 import { useSettings } from '#/features/settings/settings-api'
 import { usePushUpdates } from '#/features/settings/push-api'
@@ -14,7 +14,7 @@ import { useDueBillAnnouncement } from '#/features/settings/use-due-bill-announc
 import { NewOperationDialog } from '#/features/transfers/new-operation-dialog'
 import { GoalCelebration } from '#/features/savings-goals/goal-celebration'
 import { currentLocale, m, switchLocale } from '#/shared/i18n'
-import { menu, tabs } from '#/shared/navigation'
+import { menuFor, tabs } from '#/shared/navigation'
 import { ErrorState, NotFoundState } from '#/shared/ui/route-state'
 import { Avatar, AvatarFallback } from '#/shared/ui/avatar'
 import { Logo } from '#/shared/ui/logo'
@@ -72,7 +72,7 @@ function AppLayout() {
     <SidebarProvider>
       {/* Desktop rail. Below `xl` the shell keeps the top bar and the bottom bar. */}
       <div className="hidden xl:block">
-        <AppSidebar />
+        <AppSidebar admin={session.user.role === SUPER_ADMIN} />
       </div>
       <SidebarInset id="main" className="min-h-dvh">
         <header className="sticky top-0 z-40 border-b border-line bg-canvas">
@@ -156,6 +156,8 @@ function AppLayout() {
 
 /** Full-screen menu with every destination as a large numbered link, at every size. */
 function MenuDialog({ name, email }: { name: string; email: string }) {
+  const { data: session } = authClient.useSession()
+  const items = menuFor(session?.user.role === SUPER_ADMIN)
   const [open, setOpen] = useState(false)
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -172,7 +174,7 @@ function MenuDialog({ name, email }: { name: string; email: string }) {
           </div>
           <nav aria-label={m.nav_main()} className="container-page flex-1 overflow-y-auto py-6">
             <ul className="divide-y divide-line border-y border-line">
-              {menu.map((link, index) => (
+              {items.map((link, index) => (
                 <li key={link.to}>
                   <Link
                     to={link.to}

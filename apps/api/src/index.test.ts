@@ -15,7 +15,12 @@ test('GET /api/auth-config succeeds without DB or auth bootstrap context', async
     {} as CloudflareBindings,
   )
   assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { passwordReset: false })
+  assert.deepEqual(await res.json(), {
+    passwordReset: false,
+    registrationMode: 'open',
+    demoEnabled: true,
+    needsSetup: false,
+  })
 })
 
 test('shared/errors.ts has zero Hono imports and preserves AppError contract', () => {

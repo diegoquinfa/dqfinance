@@ -9,6 +9,7 @@ const SHARED_ROOT = path.join(SRC_ROOT, 'shared')
 
 /** Feature dependency order documented in docs/architecture.md (earlier -> later). */
 const FEATURE_ORDER = [
+  'admin',
   'categories',
   'settings',
   'accounts',

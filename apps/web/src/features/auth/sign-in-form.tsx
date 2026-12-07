@@ -8,8 +8,8 @@ import { Input } from '#/shared/ui/input'
 import { Logo } from '#/shared/ui/logo'
 import { Separator } from '#/shared/ui/separator'
 import { Spinner } from '#/shared/ui/spinner'
-import { useAuthConfig } from './auth-api'
 import { authClient, isOAuthFlow } from './auth-client'
+import { signUpOffered, useAuthConfig } from './auth-config-api'
 import { AuthLink } from './auth-link'
 import { LocaleSwitch } from './locale-switch'
 import { MIN_PASSWORD_LENGTH } from './password-rule'
@@ -80,7 +80,7 @@ export function SignInForm() {
               {pending && <Spinner data-icon="inline-start" />}
               {pending ? m.auth_pending_sign_in() : m.auth_submit_sign_in()}
             </Button>
-            <AuthLink to="/sign-up">{m.auth_link_sign_up()}</AuthLink>
+            {signUpOffered(config) && <AuthLink to="/sign-up">{m.auth_link_sign_up()}</AuthLink>}
             {config?.passwordReset && <AuthLink to="/forgot-password">{m.auth_link_forgot_password()}</AuthLink>}
             <Separator />
             <LocaleSwitch id="sign-in-language" />

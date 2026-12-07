@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import type { AppEnv } from './app-env'
 import { createDb, schema } from './db'
 import { accountsRoutes } from './features/accounts/accounts.routes'
+import { adminRoutes } from './features/admin/admin.routes'
+import { createDbAuthAccess } from './features/admin/auth-access'
 import { createAuth } from './features/auth/auth'
 import { authConfigRoutes } from './features/auth/auth-config.routes'
 import { calendarRoutes } from './features/calendar/calendar.routes'
@@ -29,8 +31,13 @@ import { webhooksRoutes } from './features/webhooks/webhooks.routes'
 import { onError } from './shared/http'
 import { resolveLocale } from './shared/locale'
 
-// Public routes that need no DB or Better Auth bootstrap.
-const publicRoutes = new Hono<AppEnv>().route('/api/auth-config', authConfigRoutes)
+// Public routes that need no Better Auth bootstrap; DB is wired only when bound so env-less tests work.
+const publicRoutes = new Hono<AppEnv>()
+  .use(async (c, next) => {
+    if (c.env?.DB) c.set('db', createDb(c.env.DB))
+    await next()
+  })
+  .route('/api/auth-config', authConfigRoutes)
 
 // Routes that require per-request DB, Better Auth, and locale context.
 const bootstrappedRoutes = new Hono<AppEnv>()
@@ -46,6 +53,7 @@ const bootstrappedRoutes = new Hono<AppEnv>()
         new URL(c.req.url).origin,
         drizzleAdapter(db, { provider: 'sqlite', schema }),
         guestDataHandoff(db),
+        createDbAuthAccess(db, c.env),
       ),
     )
     c.set('locale', resolveLocale(c.req.header('accept-language')))
@@ -54,6 +62,7 @@ const bootstrappedRoutes = new Hono<AppEnv>()
   })
   // Better Auth serves sign-in, OAuth 2.1 endpoints, JWKS and the RFC 8414 / RFC 9728 discovery documents.
   .on(['GET', 'POST'], ['/api/auth/*', '/.well-known/*'], (c) => c.var.auth.handler(c.req.raw))
+  .route('/api/admin', adminRoutes)
   .route('/api/settings', settingsRoutes)
   .route('/api/onboarding', onboardingRoutes)
   .route('/api/accounts', accountsRoutes)

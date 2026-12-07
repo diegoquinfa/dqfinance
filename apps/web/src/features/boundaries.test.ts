@@ -8,6 +8,7 @@ const featuresRoot = dirname(fileURLToPath(import.meta.url))
 
 // Same order as docs/architecture.md#dependency-order; keep both in sync.
 const ORDER = [
+  'admin',
   'categories',
   'settings',
   'accounts',
