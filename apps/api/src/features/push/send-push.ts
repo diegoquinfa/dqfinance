@@ -1,12 +1,62 @@
 import { buildPushPayload, type PushMessage } from '@block65/webcrypto-web-push'
 import { eq } from 'drizzle-orm'
+import type { Context } from 'hono'
+import type { AppEnv } from '../../app-env'
 import type { Db } from '../../db'
 import type { Locale } from '../../shared/locale'
+import { log } from '../../shared/log'
+import type { McpContext } from '../../shared/mcp-context'
 import { publicUrl } from '../../shared/public-url'
 import { expiredPushStatus } from './expired-push-status'
-import type { PushConfig } from './push-config'
+import { pushConfigFrom, type PushConfig } from './push-config'
 import { pushSubscription } from './push-subscription.schema'
 import { pushCopy, type PushKind } from './push-copy'
+
+export type WaitUntil = (task: Promise<void>) => void
+
+/** Side-effect capability injected by adapters so use cases own notification decisions. */
+export type PushEffects = {
+  notify: (kind: PushKind) => Promise<void> | void
+}
+
+export function pushEffects(
+  waitUntil: WaitUntil | undefined,
+  db: Db,
+  userId: string,
+  locale: Locale,
+  config: PushConfig | null,
+): PushEffects {
+  return {
+    notify: (kind) => schedulePush(waitUntil, db, userId, locale, config, kind),
+  }
+}
+
+export function httpPushEffects(c: Context<AppEnv>): PushEffects {
+  return pushEffects(getWaitUntil(c), c.var.db, c.var.userId, c.var.locale, pushConfigFrom(c.env))
+}
+
+export function mcpPushEffects(ctx: McpContext): PushEffects {
+  return pushEffects(ctx.waitUntil, ctx.db, ctx.userId, ctx.locale, ctx.push)
+}
+
+export function getWaitUntil(c: Pick<Context, 'executionCtx'>): WaitUntil | undefined {
+  try {
+    const ctx = c.executionCtx
+    return ctx.waitUntil?.bind(ctx)
+  } catch {
+    // Hono throws when app.request() has no execution context.
+    return undefined
+  }
+}
+
+export function schedulePush(waitUntil: WaitUntil | undefined, ...args: Parameters<typeof sendPush>) {
+  const task = sendPush(...args)
+  // Without a Worker execution context, finish delivery inline.
+  if (!waitUntil) return task
+  waitUntil(task)
+}
+
+const PUSH_BATCH_SIZE = 5
 
 /**
  * One notification after a write that changes balances. It never throws: the write already landed, so a
@@ -26,32 +76,32 @@ export async function sendPush(
       data: pushCopy(kind, locale),
       options: { ttl: 60, urgency: 'normal' },
     }
-    await Promise.all(
-      subscriptions.map(async (row) => {
-        try {
-          // The endpoint was checked when it was stored; it is checked again here, so a row that
-          // no longer points at a public https URL is skipped instead of fetched.
-          if (!publicUrl(row.endpoint)) {
-            console.error(`push subscription ${row.id} has an endpoint that is not a public https URL`)
-            return
-          }
-          const payload = await buildPushPayload(
-            message,
-            { endpoint: row.endpoint, expirationTime: null, keys: { p256dh: row.p256dh, auth: row.auth } },
-            config,
-          )
-          const response = await fetch(row.endpoint, payload)
-          if (expiredPushStatus(response.status)) {
-            await db.delete(pushSubscription).where(eq(pushSubscription.id, row.id))
-          } else if (!response.ok) {
-            console.error(`push send failed for subscription ${row.id}: ${response.status}`)
-          }
-        } catch (error) {
-          console.error(`push send failed for subscription ${row.id}`, error)
+    const deliver = async (row: (typeof subscriptions)[number]) => {
+      try {
+        // Recheck stored endpoints before fetching them.
+        if (!publicUrl(row.endpoint)) {
+          log.error('push.invalid_endpoint', { userId, subscriptionId: row.id })
+          return
         }
-      }),
-    )
+        const payload = await buildPushPayload(
+          message,
+          { endpoint: row.endpoint, expirationTime: null, keys: { p256dh: row.p256dh, auth: row.auth } },
+          config,
+        )
+        const response = await fetch(row.endpoint, { ...payload, signal: AbortSignal.timeout(5_000) })
+        if (expiredPushStatus(response.status)) {
+          await db.delete(pushSubscription).where(eq(pushSubscription.id, row.id))
+        } else if (!response.ok) {
+          log.error('push.delivery_failed', { userId, subscriptionId: row.id, status: response.status })
+        }
+      } catch (error) {
+        log.error('push.delivery_error', { userId, subscriptionId: row.id, error })
+      }
+    }
+    for (let i = 0; i < subscriptions.length; i += PUSH_BATCH_SIZE) {
+      await Promise.all(subscriptions.slice(i, i + PUSH_BATCH_SIZE).map(deliver))
+    }
   } catch (error) {
-    console.error(`push notification failed for user ${userId}`, error)
+    log.error('push.notification_failed', { userId, error })
   }
 }

@@ -19,10 +19,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '#/shared/ui/em
 import { Field, FieldError, FieldGroup, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { PageHeader, Section, rowsClass } from '#/shared/ui/page'
+import { PageHeader, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#/shared/ui/select'
 import { Spinner } from '#/shared/ui/spinner'
 import { toast } from 'sonner'
+import { budgetBalance } from './budget-balance'
 import { useBudgets, useDeleteBudget, useSetBudget, type Budget } from './budgets-api'
 
 /** The limit of a category: what it may spend in a month. */
@@ -102,6 +103,7 @@ function SetLimitForm({ close }: { close: () => void }) {
 function BudgetRow({ budget, category }: { budget: Budget; category?: { name: string; icon: string | null; color: string | null } }) {
   const remove = useDeleteBudget()
   const filled = Math.min(100, Math.max(0, budget.ratio * 100))
+  const balance = budgetBalance(budget)
 
   return (
     <li className="grid gap-3 py-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-6">
@@ -124,9 +126,10 @@ function BudgetRow({ budget, category }: { budget: Budget; category?: { name: st
             {m.budgets_spent()} <span className="text-ink tabular-nums">{formatMoney(budget.spent, budget.currency)}</span>
           </p>
           <p className="label-mono text-muted-foreground">
-            {m.budgets_left()} <span className="text-ink tabular-nums">{formatMoney(budget.left, budget.currency)}</span>
+            {balance.overLimit ? m.budgets_over_limit() : m.budgets_left()}{' '}
+            <span className="text-ink tabular-nums">{formatMoney(balance.amount, budget.currency)}</span>
           </p>
-          {budget.close && <p className="label-mono text-muted-foreground">{m.budgets_close()}</p>}
+          {balance.close && <p className="label-mono text-muted-foreground">{m.budgets_close()}</p>}
         </div>
       </div>
       <div className="flex items-center gap-2">
@@ -164,7 +167,7 @@ export function BudgetsPage() {
   const byId = new Map((categories.data ?? []).map((category) => [category.id, category]))
 
   return (
-    <>
+    <Sections>
       <PageHeader
         title={m.budgets_title()}
         actions={
@@ -174,7 +177,7 @@ export function BudgetsPage() {
         }
       />
 
-      <Section index="01" label={m.budgets_limits()}>
+      <Section label={m.budgets_limits()}>
         {budgets.isPending ? (
           <ListSkeleton rows={3} />
         ) : budgets.error ? (
@@ -196,6 +199,6 @@ export function BudgetsPage() {
           </ul>
         )}
       </Section>
-    </>
+    </Sections>
   )
 }

@@ -1,25 +1,28 @@
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { ownerId } from '../auth/owner'
-import { PALETTE_COLORS } from '../../shared/appearance'
 import { cents, createdAt, id } from '../../shared/schema-columns'
+import {
+  CARD_BRANDS,
+  CARD_COLORS,
+  CARD_KINDS,
+  INTEREST_RATE_PERIODS,
+  PRODUCT_TYPES,
+  YIELD_PAYOUTS,
+} from './account-constants'
 
-export const PRODUCT_TYPES = ['savings', 'checking', 'payroll', 'investment', 'other', 'pocket'] as const
-/** How often a product's interest is paid. */
-export const YIELD_PAYOUTS = ['daily', 'monthly'] as const
-export const CARD_KINDS = ['debit', 'credit'] as const
-export const CARD_BRANDS = ['visa', 'mastercard', 'amex', 'diners', 'other'] as const
-/** How a card states its interest: `monthly` (MV) or `annual` (EA). */
-export const INTEREST_RATE_PERIODS = ['monthly', 'annual'] as const
-/** Presentation only: the UI maps a name to a token. */
-export const CARD_COLORS = PALETTE_COLORS
+export { CARD_BRANDS, CARD_COLORS, CARD_KINDS, INTEREST_RATE_PERIODS, PRODUCT_TYPES, YIELD_PAYOUTS }
 
-export const bank = sqliteTable('bank', {
-  id: id(),
-  userId: ownerId(),
-  name: text('name').notNull(),
-  createdAt: createdAt(),
-})
+export const bank = sqliteTable(
+  'bank',
+  {
+    id: id(),
+    userId: ownerId(),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('bank_user_created_idx').on(table.userId, table.createdAt)],
+)
 
 export const bankAccount = sqliteTable(
   'bank_account',
@@ -33,7 +36,10 @@ export const bankAccount = sqliteTable(
     last4: text('last4'),
     createdAt: createdAt(),
   },
-  (table) => [index('bank_account_bank_idx').on(table.bankId)],
+  (table) => [
+    index('bank_account_bank_idx').on(table.bankId),
+    index('bank_account_user_created_idx').on(table.userId, table.createdAt),
+  ],
 )
 
 export const product = sqliteTable(
@@ -55,16 +61,23 @@ export const product = sqliteTable(
     yieldPayout: text('yield_payout', { enum: YIELD_PAYOUTS }),
     createdAt: createdAt(),
   },
-  (table) => [index('product_bank_account_idx').on(table.bankAccountId)],
+  (table) => [
+    index('product_bank_account_idx').on(table.bankAccountId),
+    index('product_user_created_idx').on(table.userId, table.createdAt),
+  ],
 )
 
-export const cashWallet = sqliteTable('cash_wallet', {
-  id: id(),
-  userId: ownerId(),
-  name: text('name').notNull(),
-  currency: text('currency').notNull(),
-  createdAt: createdAt(),
-})
+export const cashWallet = sqliteTable(
+  'cash_wallet',
+  {
+    id: id(),
+    userId: ownerId(),
+    name: text('name').notNull(),
+    currency: text('currency').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('cash_wallet_user_created_idx').on(table.userId, table.createdAt)],
+)
 
 export const card = sqliteTable(
   'card',
@@ -88,5 +101,8 @@ export const card = sqliteTable(
     color: text('color', { enum: CARD_COLORS }),
     createdAt: createdAt(),
   },
-  (table) => [index('card_product_idx').on(table.productId)],
+  (table) => [
+    index('card_product_idx').on(table.productId),
+    index('card_user_created_idx').on(table.userId, table.createdAt),
+  ],
 )

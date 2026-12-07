@@ -35,29 +35,31 @@ The lockup never goes below `h-7`. The bowl is a hairline outline, so under abou
 
 ## Color
 
-Dark only. Use the tokens by name (`bg-canvas`, `text-muted-foreground`, `border-line`), never raw hex.
+Two themes with one palette of roles. Use the tokens by name (`bg-canvas`, `text-muted-foreground`, `border-line`), never raw hex. Dark is aged white on near-black; light is warm ink on paper. Light is the unqualified palette in `:root`; dark repeats the same names, once under `prefers-color-scheme: dark` for the system and once under `html[data-theme='dark']` for the reader's choice, and `color-scheme` rides along so native controls follow the page.
 
-| Token | Value | Role |
-| --- | --- | --- |
-| `canvas` (= `background`) | `#0a0a0a` | Page, bars, menu |
-| `raised` (= `card`, `popover`) | `#111111` | Dialogs, the auth panel |
-| `surface` (= `muted`, `secondary`, `accent`) | `#181818` | Filled inputs, skeletons, hover backgrounds |
-| `ink` (= `foreground`, `primary`) | `#f0f0ec` | Amounts, titles, active links, the primary button. Aged white, never `#fff` |
-| `soft` | `#c6c6c0` | Secondary amounts, tags (11.5:1) |
-| `muted-foreground` | `#9d9d98` | Labels, metadata, dates (7.2:1) |
-| `faint` | `#5c5c58` | Decorative only: `/` separators, row indices, arrows at rest |
-| `line` / `line-strong` | `#272727` / `#3a3a3a` | Hairlines / chip and outline-button borders |
-| `signal` (= `ring`) | `#a78bfa` | The `//` marker of section labels, the active tab mark, focus, hover of the primary button |
-| `income` | `#6fd09c` | Income amounts only |
-| `destructive` | `#f2726b` | Errors only |
+| Token | Dark | Light | Role |
+| --- | --- | --- | --- |
+| `canvas` (= `background`) | `#0a0a0a` | `#faf9f6` | Page, bars, menu |
+| `raised` (= `card`, `popover`) | `#111111` | `#ffffff` | Dialogs, the auth panel |
+| `surface` (= `muted`, `secondary`, `accent`) | `#181818` | `#f0efea` | Filled inputs, skeletons, hover backgrounds |
+| `ink` (= `foreground`, `primary`) | `#f0f0ec` | `#1b1b16` | Amounts, titles, active links, the primary button. Aged white in dark, warm black in light, never `#fff` or `#000` |
+| `soft` | `#c6c6c0` | `#3f3f38` | Secondary amounts, tags (11.5:1 dark, 10.1:1 light) |
+| `muted-foreground` | `#9d9d98` | `#66665e` | Labels, metadata, dates (7.2:1 dark, 5.5:1 light) |
+| `faint` | `#5c5c58` | `#a5a49c` | Decorative only: `/` separators, row indices, arrows at rest |
+| `line` / `line-strong` | `#272727` / `#3a3a3a` | `#e5e3dc` / `#cdcac1` | Hairlines / chip and outline-button borders |
+| `signal` (= `ring`) | `#a78bfa` | `#6b46e0` | The `//` marker of section labels, the active tab mark, focus, hover of the primary button. Darker lilac in light: the dark tone is 2.9:1 on paper |
+| `income` | `#6fd09c` | `#1c7f52` | Income amounts only |
+| `destructive` | `#f2726b` | `#c0392f` | Errors only |
 
 The shadcn names (`background`, `card`, `primary`...) map onto these values so the primitives keep working; `signal` exists because shadcn's `accent` is a hover background.
 
 Rules:
 
+- **The reader picks the theme, not the component.** No `prefers-color-scheme` and no `dark:` variant inside a component: the palette swaps in `styles.css` and every surface reads a token, so a hardcoded `dark:` variant is a bug.
+- The choice is a cookie, not a setting: `theme`, holding `system`, `light` or `dark`, written by the shell button and the Settings picker (one preference, two doors) and read by a script in `<head>` so the first paint is already correct. With no choice, the system decides.
 - Contrast lives in a few points: the primary button, the big numbers, small lilac marks. Never lilac backgrounds, icons, or resting buttons.
-- Every text pair passes WCAG AA. `faint` is never used for text a person must read.
-- **Card faces and category marks are the only exceptions**, and the only non-token colors in the app, with one more the user asked for: the comparison chart on `/contacts` paints one pastel tone per chosen contact (`features/counterparties/contact-compare-chart-graph.tsx`), because telling five lines apart by tone needs hues, and its total stays `ink`. The API stores a color name (`ink`, `signal`, `sand`, `moss`, `clay`, `ocean`); `features/accounts/card-face.tsx` maps it once to a fixed dark palette, and `features/categories/category-mark.tsx` maps it once to a readable tone for the small dot a category carries. Nothing else takes a raw color.
+- Every text pair passes WCAG AA in both themes. `faint` is never used for text a person must read.
+- **Card faces and category marks are the only exceptions**, and the only non-token colors in the app, with one more the user asked for: the comparison chart on `/contacts` paints one pastel tone per chosen contact (`features/counterparties/contact-compare-chart-graph.tsx`), because telling five lines apart by tone needs hues, and its total stays `ink`. The API stores a color name (`ink`, `signal`, `sand`, `moss`, `clay`, `ocean`); `features/accounts/card-face.tsx` maps it once to a fixed dark palette that stays dark in both themes (a card is a dark object on paper, and its text is fixed light), and `features/categories/category-mark.tsx` maps it once to a readable tone for the small dot a category carries, one `light-dark()` pair per name because the pastels vanish on paper. Nothing else takes a raw color.
 
 ## Typography
 
@@ -83,7 +85,7 @@ The scale is `@utility type-*`, not `--text-*` theme sizes: `cn` (tailwind-merge
 - One container: `container-page` (max 1360px, gutters 20 / 48 / 80px).
 - 12 columns with `gap-x-12` from `lg`. **Controlled asymmetry:** labels left, content right.
 - `Section` (`shared/ui/page.tsx`) has one layout, `rail`: the heading in columns 1-3, content in 4-12, and its action ("View all →", "Add account") under the heading. Below `lg` it collapses to one column with the action beside the heading.
-- Every `Section` is the same block, on every page, including the signed-in detail pages: the heading is two lines, `// 0X` with the number in `signal` above the label in `type-heading` (`ink`), and the action sits under the label in the rail. The number is sequential per page, starting at 01, and skips nothing; a section without a number is a defect. A section that renders only sometimes (like the import columns step) takes the next free number, so the visible sequence never skips a number. The page h1 stays `type-title` and is never numbered. The one documented exception is the overview's `01` total balance: it is the page's lede, a bare mono eyebrow above the display amount, not a `Section`, and the only number on that page that is not a section heading. On the overview the sections pair their content in two columns from `lg` (a chart beside its figures, a list beside its list) instead of stacking full width, and their numbers are computed from the visible order because "To confirm" renders only when it has items. The summary band's two columns are a container query at 64rem, not a viewport breakpoint, so it stacks whenever the content column is under 1024px (the rail makes that happen at 1280).
+- Every `Section` is the same block, on every page, including the signed-in detail pages: the heading is two lines, `// 0X` with the number in `signal` above the label in `type-heading` (`ink`), and the action sits under the label in the rail. The number is sequential per page, starting at 01, and skips nothing; a section without a number is a defect. `<Sections>` assigns it in render order, so no page writes an index, and a section that renders only sometimes (like the import columns step) takes the next free number, so the visible sequence never skips a number. The page h1 stays `type-title` and is never numbered. The one documented exception is the overview's `01` total balance: it is the page's lede, a bare mono eyebrow above the display amount, not a `Section`, and the only number on that page that is not a section heading. On the overview the sections pair their content in two columns from `lg` (a chart beside its figures, a list beside its list) instead of stacking full width, and `<Sections>` numbers them in the order that renders, because "To confirm" renders only when it has items. The summary band's two columns are a container query at 64rem, not a viewport breakpoint, so it stacks whenever the content column is under 1024px (the rail makes that happen at 1280).
 - Sections are separated by space (`py-8 md:py-12`), never by lines or alternating backgrounds.
 - Lists are hairline rows (`rowsClass`: a line above every row and one closing the list). Never one box per item.
 - Corners are square everywhere (every `--radius-*` is 0). `rounded-full` remains only for dots.
@@ -91,7 +93,7 @@ The scale is `@utility type-*`, not `--text-*` theme sizes: `cn` (tailwind-merge
 
 ## Shell
 
-- **Desktop rail** (from `xl`, 1280px): 16rem wide on `canvas`, with a hairline on its right edge. The logo lockup at the top, then every destination as a mono row with a lucide icon, in this order: Overview, Movements, Import, Accounts, Transfers, Recurring, Calendar, Savings, Incomes, Budgets, Contacts, Settings. The current route is `ink` with a 1px `signal` mark at the row's left edge. It collapses to the 3rem icon rail, where a row shows its label in a tooltip. The toggle is the ghost icon button in the rail footer, mirrored in the top bar; Ctrl/Cmd+B toggles it too. The state lives in memory.
+- **Desktop rail** (from `xl`, 1280px): 16rem wide on `canvas`, with a hairline on its right edge. The logo lockup at the top, then every destination as a mono row with a lucide icon, in this order: Overview, Movements, Import, Accounts, Transfers, Recurring, Calendar, Savings, Budgets, Contacts, Settings. The order and which surfaces each destination appears on (rail, bottom bar, menu) live in `shared/navigation.ts`. The current route is `ink` with a 1px `signal` mark at the row's left edge. It collapses to the 3rem icon rail, where a row shows its label in a tooltip. The toggle is the ghost icon button in the rail footer, mirrored in the top bar; Ctrl/Cmd+B toggles it too. The state lives in memory.
 - **Top bar** (64px, `canvas` + hairline, sticky): at `xl` it holds only the rail toggle, the primary "New movement" button and the avatar, a square with the user's initials (mono) that opens a dropdown with the name and email (mono), Settings and Sign out. Below `xl` it keeps the logo lockup, "Menu" and, from `lg`, "New movement".
 - **Bottom bar** (below `xl`): Overview, Movements, Accounts, Recurring as icons (accessible names in `sr-only`), the current one in `ink` with a 1px lilac mark on top, and a square `ink` "+" that opens New movement. The rest of the phone shell is unchanged, with "Menu" opening a full-screen menu with every destination as a large numbered link (`01`... in `faint`, the current one in `signal`), the name, the email, and "Sign out". Never more links in a bar: a new page goes in the rail and the menu.
 
@@ -138,4 +140,4 @@ Before signing in, the language follows the browser and the Paraglide cookie. Af
 - Amounts include a screen-reader prefix ("Income: ", "Expense: ") so color is never the only signal.
 - Decorative markers (`//`, `↳`, `→`, `/`, row indices) are `aria-hidden`.
 - Loading regions use `aria-busy`. Errors use `role="alert"`.
-- `html` sets `color-scheme: dark`. Lists are `Select` or `Combobox`, never a native `<select>`, whose dropdown Windows paints with the system theme.
+- `html` sets `color-scheme` from the theme (`light`, or `dark` for the system's choice and for the reader's), so native controls, scrollbars and form widgets follow the page instead of the system. Lists are `Select` or `Combobox`, never a native `<select>`, whose dropdown Windows paints with the system theme.

@@ -12,7 +12,7 @@ import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '#/shared/ui/empty'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
-import { Eyebrow, Section, rowsClass } from '#/shared/ui/page'
+import { Eyebrow, Section, Sections, rowsClass } from '#/shared/ui/page'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import { useCounterparty } from './counterparties-api'
 import { ContactSpendingChart } from './contact-spending-chart'
@@ -68,10 +68,11 @@ export function ContactPage({ id }: { id: string }) {
   const categories = primaryCurrency
     ? row.byCategory.filter((entry) => entry.currency === primaryCurrency)
     : row.byCategory
+  const biggest = categories.reduce((max, item) => Math.max(max, Math.abs(item.amount)), 1)
   const chartCurrency = primaryCurrency ?? categories[0]?.currency ?? ''
 
   return (
-    <>
+    <Sections>
       <nav aria-label={m.nav_contacts()} className="pt-6 md:pt-10">
         <BackToContacts search={listSearch} />
       </nav>
@@ -108,7 +109,6 @@ export function ContactPage({ id }: { id: string }) {
       </header>
 
       <Section
-        index="01"
         label={m.contacts_breakdown()}
         action={
           <ToggleGroup
@@ -133,7 +133,6 @@ export function ContactPage({ id }: { id: string }) {
             ) : (
               <ul className={rowsClass}>
                 {categories.map((entry) => {
-                  const biggest = Math.max(...categories.map((item) => Math.abs(item.amount)), 1)
                   return (
                     <li key={`${entry.categoryId}-${entry.currency}`} className="grid gap-2 py-4">
                       <div className="flex items-baseline justify-between gap-4">
@@ -175,7 +174,6 @@ export function ContactPage({ id }: { id: string }) {
       </Section>
 
       <Section
-        index="02"
         label={m.transactions_title()}
         action={
           movements.data && movements.data.length > 0 ? (
@@ -216,7 +214,7 @@ export function ContactPage({ id }: { id: string }) {
           </ul>
         )}
       </Section>
-    </>
+    </Sections>
   )
 }
 

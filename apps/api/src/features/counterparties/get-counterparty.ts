@@ -3,11 +3,11 @@ import { z } from 'zod'
 import type { Db } from '../../db'
 import { isoDate, todayIn } from '../../shared/dates'
 import { startOfDayIn } from '../../shared/day-range.ts'
-import { AppError } from '../../shared/http'
+import { AppError } from '../../shared/errors'
 import type { Locale } from '../../shared/locale'
 import { fromCents } from '../../shared/money'
 import { card } from '../accounts/account.schema'
-import { cardProduct, movementAmount, movementCurrency } from '../accounts/card-currency'
+import { cardProduct, movementAmount, movementCurrency } from '../transactions/card-currency'
 import { category } from '../categories/category.schema'
 import { requireSettings } from '../settings/get-settings'
 import { transaction } from '../transactions/transaction.schema'
@@ -54,7 +54,7 @@ export async function getCounterparty(
   const spent = sql<number>`sum(case when ${transaction.type} = 'expense' then ${amount} else 0 end)`
   const received = sql<number>`sum(case when ${transaction.type} = 'income' then ${amount} else 0 end)`
 
-  const totals = await db
+  const totalsQuery = db
     .select({
       currency,
       spentCents: spent,
@@ -70,7 +70,7 @@ export async function getCounterparty(
     .where(history)
     .groupBy(currency)
 
-  const byCategory = await db
+  const categoryQuery = db
     .select({
       categoryId: transaction.categoryId,
       categoryName: category.name,
@@ -95,7 +95,7 @@ export async function getCounterparty(
   const periodStart = startOfDayIn(settings.timezone, input.from ?? todayIn(settings.timezone))
   const offsetSeconds = offsetSecondsAt(settings.timezone, periodStart)
   const month = sql<string>`strftime('%Y-%m', ${transaction.occurredAt} / 1000 + ${offsetSeconds}, 'unixepoch')`
-  const monthly = await db
+  const monthlyQuery = db
     .select({
       month,
       currency,
@@ -108,6 +108,7 @@ export async function getCounterparty(
     .where(scope)
     .groupBy(month, currency)
 
+  const [totals, byCategory, monthly] = await db.batch([totalsQuery, categoryQuery, monthlyQuery])
   const summary = contactTotals(totals)
 
   return {
