@@ -99,15 +99,12 @@ function memoryAccess(
       }
       return false
     },
-    promoteIfFirstSuperAdmin: async (userId) => {
-      const users = realUsers()
-      if (users.some((u) => u.role === 'super_admin')) return false
-      const target = users.find((u) => u.id === userId)
-      if (!target) return false
-      target.role = 'super_admin'
-      return true
+    releaseInvite: async (inviteId) => {
+      for (const entry of invites.values()) {
+        if (entry.id === inviteId && entry.usesCount > 0) entry.usesCount -= 1
+      }
     },
-    promoteSuperAdminEmailIfNeeded: async (userId) => {
+    promoteIfFirstSuperAdmin: async (userId) => {
       const users = realUsers()
       if (users.some((u) => u.role === 'super_admin')) return false
       const target = users.find((u) => u.id === userId)
@@ -124,6 +121,15 @@ function memoryAccess(
 
 const credentials = { name: 'Ana', email: 'ana@app.test', password: 'longenough1' }
 const signedUp = { ...credentials, confirmPassword: credentials.password }
+
+/** A sign-up that carries the invite code the request can be accepted with. */
+const invitedSignUp = (email: string, inviteCode: string) => ({
+  name: email,
+  email,
+  password: 'longenough1',
+  confirmPassword: 'longenough1',
+  inviteCode,
+})
 
 const isRefusal = (code: string) => (error: { statusCode?: number; body?: { code?: string } }) =>
   error.statusCode === 400 && error.body?.code === code
@@ -356,6 +362,63 @@ test('invite_only accepts DB invites (consuming uses) and env SIGNUP_INVITE_CODE
   assert.equal(cara.user.email, 'cara@app.test')
 })
 
+test('a 1-use invite creates at most one account when two sign-ups race', async () => {
+  const db = emptyDb()
+  const invites = new Map([['race-token', { id: 'inv-race', maxUses: 1, usesCount: 0 }]])
+  const { access } = memoryAccess(db, { registrationMode: 'invite_only', invites })
+  const { auth } = testAuth(db, {}, access)
+
+  // The first user bootstraps super_admin, so the next two both need the invite.
+  await auth.api.signUpEmail({ body: signedUp as never })
+
+  const results = await Promise.allSettled([
+    auth.api.signUpEmail({ body: invitedSignUp('bob@app.test', 'race-token') as never }),
+    auth.api.signUpEmail({ body: invitedSignUp('cara@app.test', 'race-token') as never }),
+  ])
+  const created = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value.user.email] : []))
+  const refused = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
+  assert.equal(created.length, 1)
+  assert.equal(refused.length, 1)
+  assert.ok(isForbidden('SIGNUP_INVITE_CODE_INVALID')(refused[0]))
+  assert.equal(invites.get('race-token')?.usesCount, 1)
+
+  // The refused sign-up left no account behind, so the invite capped the sign-ups at one.
+  const accounts = ((db.user ?? []) as Array<{ email: string }>)
+    .filter((user) => user.email !== credentials.email)
+    .map((user) => user.email)
+  assert.deepEqual(accounts, created)
+})
+
+test('a refused sign-up gives back the invite use it reserved', async () => {
+  const db = emptyDb()
+  const invites = new Map([['shared-token', { id: 'inv-shared', maxUses: 2, usesCount: 0 }]])
+  const { access } = memoryAccess(db, { registrationMode: 'invite_only', invites })
+  const { auth } = testAuth(db, {}, access)
+
+  await auth.api.signUpEmail({ body: signedUp as never })
+  const bob = invitedSignUp('bob@app.test', 'shared-token')
+  await auth.api.signUpEmail({ body: bob as never })
+  assert.equal(invites.get('shared-token')?.usesCount, 1)
+
+  // The same address again: refused by sign-up itself, after the use was taken.
+  await assert.rejects(
+    auth.api.signUpEmail({ body: bob as never }),
+    (error: { statusCode?: number }) => error.statusCode === 422,
+  )
+  // A mismatched repeated password: refused by the hook, before the use is taken.
+  await assert.rejects(
+    auth.api.signUpEmail({
+      body: { ...invitedSignUp('cara@app.test', 'shared-token'), confirmPassword: 'otherlongenough' } as never,
+    }),
+    isRefusal('PASSWORD_CONFIRMATION_MISMATCH'),
+  )
+  assert.equal(invites.get('shared-token')?.usesCount, 1)
+
+  // Both refusals left the second use available.
+  await auth.api.signUpEmail({ body: invitedSignUp('cara@app.test', 'shared-token') as never })
+  assert.equal(invites.get('shared-token')?.usesCount, 2)
+})
+
 test('demoEnabled=false blocks anonymous guest sign-in', async () => {
   const db = emptyDb()
   const { access } = memoryAccess(db, { demoEnabled: false })
@@ -392,4 +455,27 @@ test('admin hooks refuse self-demote, self-ban, and removing the last super_admi
     auth.api.banUser({ body: { userId: ana.user.id }, headers }),
     isRefusal('CANNOT_MODIFY_SELF'),
   )
+})
+
+test('update-user obeys the same guard as set-role, and a plain update still works', async () => {
+  const db = emptyDb()
+  const { access } = memoryAccess(db, { registrationMode: 'open' })
+  const { auth } = testAuth(db, {}, access)
+
+  // The only real user, so sign-up bootstraps them as super_admin.
+  const ana = await auth.api.signUpEmail({ body: signedUp as never })
+  const headers = await sessionCookie(auth)
+
+  await assert.rejects(
+    auth.api.adminUpdateUser({ body: { userId: ana.user.id, data: { role: 'user' } }, headers }),
+    isRefusal('CANNOT_MODIFY_SELF'),
+  )
+  assert.equal((db.user?.[0] as { role?: string }).role, 'super_admin')
+
+  // The same endpoint without a role change is still an ordinary update.
+  const renamed = await auth.api.adminUpdateUser({
+    body: { userId: ana.user.id, data: { name: 'Ana María' } },
+    headers,
+  })
+  assert.equal(renamed.name, 'Ana María')
 })

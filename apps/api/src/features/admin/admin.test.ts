@@ -92,6 +92,19 @@ test('invites store only a hash, enforce atomic maxUses, and revoke cleanly', as
   assert.equal(listAfterRevoke[0]?.status, 'revoked')
 })
 
+test('a released invite use comes back and the counter stops at zero', async () => {
+  const { db, insertUser } = testDb()
+  insertUser('admin-1', 'admin@app.test', { role: 'super_admin' })
+  const created = await createInvite(db, 'admin-1', 'https://app.test', { maxUses: 1, expiresInHours: 24 })
+  const access = createDbAuthAccess(db, {})
+
+  assert.equal(await access.consumeInvite(created.invite.id), true)
+  await access.releaseInvite(created.invite.id)
+  assert.equal(await access.findValidInvite(created.token), created.invite.id)
+  await access.releaseInvite(created.invite.id)
+  assert.equal((await listInvites(db))[0]?.usesCount, 0)
+})
+
 test('needsSetup ignores guests, promoteIfFirstSuperAdmin is atomic, and countOtherSuperAdmins excludes banned/guests', async () => {
   const { db, insertUser } = testDb()
   const access = createDbAuthAccess(db, {})

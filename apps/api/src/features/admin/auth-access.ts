@@ -56,22 +56,15 @@ export function createDbAuthAccess(db: Db, env: AccessEnv): AuthAccessControl {
       return updated !== undefined
     },
 
-    promoteIfFirstSuperAdmin: async (userId: string) => {
-      const promoted = await db
-        .update(user)
-        .set({ role: 'super_admin' })
-        .where(
-          and(
-            eq(user.id, userId),
-            sql`not exists (select 1 from user where role = 'super_admin' and coalesce(is_anonymous, 0) = 0)`,
-          ),
-        )
-        .returning({ id: user.id })
-        .get()
-      return promoted !== undefined
+    releaseInvite: async (inviteId: string) => {
+      // Undoes only a reservation this sign-up made: a stale release must not push the count below zero.
+      await db
+        .update(invite)
+        .set({ usesCount: sql`${invite.usesCount} - 1` })
+        .where(and(eq(invite.id, inviteId), gt(invite.usesCount, 0)))
     },
 
-    promoteSuperAdminEmailIfNeeded: async (userId: string) => {
+    promoteIfFirstSuperAdmin: async (userId: string) => {
       const promoted = await db
         .update(user)
         .set({ role: 'super_admin' })
