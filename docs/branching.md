@@ -87,3 +87,20 @@ paid plan. It is not enabled yet. When enabling it, protect `main` with:
 - require a pull request before merging,
 - require the `check` status check,
 - block force pushes and deletions.
+
+## Versioning and releases
+
+The monorepo uses [Semantic Versioning](https://semver.org/) in lockstep across
+the root `package.json`, `apps/api`, `apps/web`, and `packages/i18n`, starting at
+`0.1.0`. User-facing changes are recorded in [CHANGELOG.md](../CHANGELOG.md)
+(Keep a Changelog format) under `## [Unreleased]` as work lands on `develop`.
+
+When cutting a release from `develop` to `main`:
+
+1. Run `pnpm version:bump <patch|minor|major|X.Y.Z>` on `develop` to bump all
+   workspace manifests and promote `## [Unreleased]` into a dated section in
+   `CHANGELOG.md`.
+2. Commit the version bump (`chore(release): prepare vX.Y.Z`), open the release
+   PR `develop` → `main`, and merge it with a **merge commit**.
+3. Tag the merge commit on `main`: `git tag -a vX.Y.Z -m "vX.Y.Z"` and push the
+   tag.
