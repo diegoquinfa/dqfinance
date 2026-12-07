@@ -56,6 +56,14 @@ export function createDbAuthAccess(db: Db, env: AccessEnv): AuthAccessControl {
       return updated !== undefined
     },
 
+    releaseInvite: async (inviteId: string) => {
+      // Undoes only a reservation this sign-up made: a stale release must not push the count below zero.
+      await db
+        .update(invite)
+        .set({ usesCount: sql`${invite.usesCount} - 1` })
+        .where(and(eq(invite.id, inviteId), gt(invite.usesCount, 0)))
+    },
+
     promoteIfFirstSuperAdmin: async (userId: string) => {
       const promoted = await db
         .update(user)

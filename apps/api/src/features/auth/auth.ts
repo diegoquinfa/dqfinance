@@ -30,6 +30,8 @@ export type AuthAccessControl = {
   findValidInvite: (rawToken: string, email?: string) => Promise<string | null>
   /** Atomically increments uses_count if still active; returns false if a concurrent sign-up took the last use. */
   consumeInvite: (inviteId: string) => Promise<boolean>
+  /** Gives a reserved use back when the sign-up it was taken for created no user; never drops below zero. */
+  releaseInvite: (inviteId: string) => Promise<void>
   /** Atomically promotes a user to super_admin only if no super_admin exists yet. */
   promoteIfFirstSuperAdmin: (userId: string) => Promise<boolean>
   /** Promotes a user to super_admin when SUPER_ADMIN_EMAIL matches and no super_admin exists yet. */
@@ -47,7 +49,13 @@ const AUTHORIZE_PATH = '/oauth2/authorize'
 const SIGN_UP_PATH = '/sign-up/email'
 const SIGN_IN_PATH = '/sign-in/email'
 const ANONYMOUS_SIGN_IN_PATH = '/sign-in/anonymous'
-const ADMIN_MUTATION_PATHS = new Set(['/admin/set-role', '/admin/ban-user', '/admin/remove-user'])
+const ADMIN_MUTATION_PATHS = new Set([
+  '/admin/set-role',
+  '/admin/ban-user',
+  '/admin/remove-user',
+  // It takes `data.role` too, so it can demote without ever calling set-role.
+  '/admin/update-user',
+])
 
 /** The field each route repeats: sign-up repeats the password, the others the new one. */
 const CONFIRMED_PASSWORD_FIELD = {
@@ -94,6 +102,9 @@ function createHooks(
   let pendingSignUp: PendingSignUp | null = null
 
   const before = createAuthMiddleware(async (ctx) => {
+    // Held by this sign-up until every check in this hook has passed; see the consume before its end.
+    let reservedInviteId: string | null = null
+
     if (ctx.path === AUTHORIZE_PATH) {
       const session = await getSessionFromCtx(ctx, { disableRefresh: true })
       if (session?.user.isAnonymous) {
@@ -112,10 +123,12 @@ function createHooks(
     if (ADMIN_MUTATION_PATHS.has(ctx.path)) {
       const session = await getSessionFromCtx(ctx, { disableRefresh: true })
       const targetUserId = typeof ctx.body?.userId === 'string' ? ctx.body.userId : null
+      const updatedRole = ctx.body?.data?.role
       const demotingOrRemoving =
         ctx.path === '/admin/ban-user' ||
         ctx.path === '/admin/remove-user' ||
-        (ctx.path === '/admin/set-role' && ctx.body?.role !== 'super_admin')
+        (ctx.path === '/admin/set-role' && ctx.body?.role !== 'super_admin') ||
+        (ctx.path === '/admin/update-user' && updatedRole !== undefined && updatedRole !== 'super_admin')
 
       if (session && targetUserId && demotingOrRemoving) {
         const locale = resolveLocale(ctx.request?.headers.get('accept-language'))
@@ -175,25 +188,39 @@ function createHooks(
                 message: m.auth_signup_invite_code_invalid({}, { locale }),
               })
             }
-            pendingSignUp = { bootstrap: false, inviteId }
+            reservedInviteId = inviteId
           }
         }
       }
     }
 
     const field = CONFIRMED_PASSWORD_FIELD[ctx.path as keyof typeof CONFIRMED_PASSWORD_FIELD]
-    if (!field) return
-    const problem = confirmPasswordProblem(ctx.body?.[field], ctx.body?.confirmPassword)
-    if (!problem) return
-    const locale = resolveLocale(ctx.request?.headers.get('accept-language'))
-    const message =
-      problem === 'too_short'
-        ? m.auth_password_too_short({ min: MIN_PASSWORD_LENGTH }, { locale })
-        : m[CONFIRM_PROBLEM_MESSAGE[problem]]({}, { locale })
-    throw APIError.from('BAD_REQUEST', {
-      code: CONFIRM_PROBLEM_CODE[problem],
-      message,
-    })
+    if (field) {
+      const problem = confirmPasswordProblem(ctx.body?.[field], ctx.body?.confirmPassword)
+      if (problem) {
+        const locale = resolveLocale(ctx.request?.headers.get('accept-language'))
+        const message =
+          problem === 'too_short'
+            ? m.auth_password_too_short({ min: MIN_PASSWORD_LENGTH }, { locale })
+            : m[CONFIRM_PROBLEM_MESSAGE[problem]]({}, { locale })
+        throw APIError.from('BAD_REQUEST', {
+          code: CONFIRM_PROBLEM_CODE[problem],
+          message,
+        })
+      }
+    }
+
+    if (!reservedInviteId) return
+    // Reserve last, so a refusal above never spends a use. The guarded update is what caps N uses at
+    // N accounts; a sign-up the endpoint still refuses is released by the `after` hook below.
+    if (!(await access?.consumeInvite(reservedInviteId))) {
+      const locale = resolveLocale(ctx.request?.headers.get('accept-language'))
+      throw APIError.from('FORBIDDEN', {
+        code: 'SIGNUP_INVITE_CODE_INVALID',
+        message: m.auth_signup_invite_code_invalid({}, { locale }),
+      })
+    }
+    pendingSignUp = { bootstrap: false, inviteId: reservedInviteId }
   })
 
   const after = createAuthMiddleware(async (ctx) => {
@@ -203,12 +230,15 @@ function createHooks(
       const pending = pendingSignUp
       pendingSignUp = null
       const createdUser = ctx.context.newSession?.user
-      if (!createdUser) return
+      if (!createdUser) {
+        // The use was reserved before the endpoint ran, and Better Auth still calls this hook after an
+        // endpoint refusal (a duplicate email, for one), so give back a use that created nothing.
+        if (pending?.inviteId) await access.releaseInvite(pending.inviteId)
+        return
+      }
 
       if (pending?.bootstrap) {
         await access.promoteIfFirstSuperAdmin(createdUser.id)
-      } else if (pending?.inviteId) {
-        await access.consumeInvite(pending.inviteId)
       }
 
       if (superAdminEmail && createdUser.email.toLowerCase() === superAdminEmail) {
