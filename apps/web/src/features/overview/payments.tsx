@@ -12,6 +12,14 @@ import { upcomingPayments } from './upcoming-payments'
 
 const DAYS_AHEAD = 30
 
+function LoadError({ message }: { message: string }) {
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  )
+}
+
 /** The payments that hold the spendable amount down: the ones to confirm first, then what falls due next. */
 export function Payments() {
   const pending = useRecurringExpenses(true)
@@ -19,22 +27,16 @@ export function Payments() {
   const spending = useSafeToSpend()
 
   if (pending.isPending || bills.isPending || spending.isPending) return <ListSkeleton rows={3} />
-  // The card above already says why safe-to-spend failed.
-  const error = pending.error ?? bills.error
-  if (error) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error.message}
-      </p>
-    )
-  }
 
   const day = today()
   const due = pending.data ?? []
   const upcoming = upcomingPayments(bills.data ?? [], spending.data?.cards ?? [], day, shiftDay(day, DAYS_AHEAD))
+  // Without the cards the list would be short, or claim there is nothing to pay.
+  const upcomingError = bills.error ?? spending.error
 
   return (
     <>
+      {pending.error && <LoadError message={pending.error.message} />}
       {due.length > 0 && (
         <div className="grid gap-4">
           <h2>
@@ -50,7 +52,9 @@ export function Payments() {
           </h2>
           <ViewAll to="/recurring" />
         </div>
-        {upcoming.length === 0 ? (
+        {upcomingError ? (
+          <LoadError message={upcomingError.message} />
+        ) : upcoming.length === 0 ? (
           <p className="text-sm text-muted-foreground">{m.overview_upcoming_empty({ days: DAYS_AHEAD })}</p>
         ) : (
           <ul className={rowsClass}>
