@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Spending by category on the overview, with each category's budget, and `GET /api/transactions/summary/categories` behind it.
+- Upcoming payments on the overview: recurring expenses and card statements due in the next 30 days.
+- A category filter on `/transactions`, reached from the overview.
+
+### Changed
+
+- The overview is grouped by question, shows each figure once, and uses the full content width.
+- The desktop rail groups its destinations: Day to day, Plan, Manage, System.
+
+### Fixed
+
+- The balance chart no longer clips its axis labels.
+
 ## [0.1.0] - 2026-12-07
 
 First versioned release promoting `develop` to `main`.

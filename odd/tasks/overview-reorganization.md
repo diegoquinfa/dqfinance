@@ -1,0 +1,36 @@
+# Overview reorganization
+
+Objective: group the overview by the question it answers instead of by data type, and stop repeating figures.
+Branch `feat/overview-reorganization` (from `develop`), delivery `ask-on-risk`, no push. Runner: `pnpm check-types && pnpm test && pnpm build`.
+
+## Specs
+
+Assumptions, not user wording (the request in L1 is open): the design below is the agent's.
+
+- S1. `GET /api/transactions/summary/categories` returns the expenses of a period per category and currency, with the name, icon and color, biggest first, for the same filters and with the same currency rule as `/summary`, so the rows add up to "Spent".
+- S2. The band pairs the total balance (with net worth and card debt under it, only when there is debt) with "What you can spend today".
+- S3. "Where it went" has the period controls as its section action. They drive the totals and the categories (six, then the rest behind a button). A category with a budget shows what is left of it, only on the current month and in the primary currency. A category opens `/transactions` filtered by it and the period.
+- S4. "Movements" pairs the recent ones with the upcoming payments: recurring expenses due after today and within 30 days, plus what recorded card statements still ask for, soonest first, five at most.
+- S5. "Accounts and cards" shows each credit card once: debt, available, cycle and statement.
+- S6. "Trend" pairs this month (actual and forecast) with assets and liabilities by month. Chart axis labels are not clipped.
+- S7. The overview's sections put the heading on top (`Section stacked`), so content takes the 12 columns; every other page keeps the rail.
+- S8. The rail groups its destinations under mono labels, from `shared/navigation.ts`.
+- S9. The overview is its own feature, `features/overview/`, and the `balances -> spending` exception goes away.
+- S10. DESIGN.md, docs/screens.md, docs/architecture.md, docs/components.md and CHANGELOG.md say so; strings in both catalogs.
+
+## Tasks
+
+- T1 (S1) inline: API endpoint and test. done, a29fc06
+- T2 (S3) inline: `categoryId` filter in `/transactions`. done, 7ee3d3e
+- T3 (S2-S7, S9) inline: the overview. done, 3331d0e
+- T4 (S8) inline: grouped rail. done, e0608cb
+- T5 (S10) inline: docs, browser check at 1440 / 1280 / 1024 / 390, gates. done
+
+## Log
+
+- L1 (2026-12-24) user: "Compae. Vamos a ir a tope con esto, analiza que hay y vamos a mejorar esto a tope. Haz un analisis de lo que hay, quiero que organicemos mejor el dashboard. Ingeniatelas."
+- L2 Analysis, on the demo ledger at 1440: no category breakdown anywhere on the overview although DESIGN.md names "where did my money go?" as the first question; safe-to-spend sits in a side column; total balance equals assets, and the credit card appears twice (once truncated); budgets and upcoming bills are absent; the section rail plus the sidebar leave 768px for content; the net worth axis reads "9,5 mil" for 19,5; 2,463px tall.
+- L3 Left out: savings goals on the overview (`/savings` has them; what they reserve already lowers safe-to-spend), and an MCP tool for S1.
+- L4 Evidence: RED (missing module) then GREEN for `summarize-categories.test.ts`; `upcoming-payments.test.ts` was written with its code, no RED observed. `pnpm check-types && pnpm test && pnpm build` pass. Browser on the demo ledger at 1440 / 1280 / 1024 / 390, light and dark: 0 overflow, axe wcag2a/2aa 0 violations, sections run 01-06 with "To confirm" and 01-05 without, a category's three movements add up to its row (211.80), nine-digit COP amounts stay on one line.
+- L5 A full-page screenshot collapses the charts (it resizes the viewport mid-capture); set a tall viewport instead.
+- L6 Risk: none. The new endpoint and URL parameter are additive, and nothing stored changes.
