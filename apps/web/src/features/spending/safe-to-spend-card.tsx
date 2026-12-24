@@ -38,9 +38,9 @@ function TargetDialog({ target, currency }: { target: number | null; currency: s
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button variant="outline" size="sm">
+        <button type="button" className="label-mono link-draw shrink-0 text-ink">
           {m.spending_set_target()}
-        </Button>
+        </button>
       }
       title={m.spending_target()}
       description={m.spending_target_hint()}
@@ -110,9 +110,12 @@ export function SafeToSpendCard() {
   return (
     <div className="grid gap-5">
       <div className="grid gap-2">
-        <h2>
-          <Eyebrow>{m.spending_title()}</Eyebrow>
-        </h2>
+        <div className="flex items-baseline justify-between gap-4">
+          <h2>
+            <Eyebrow>{m.spending_title()}</Eyebrow>
+          </h2>
+          <TargetDialog target={data.target} currency={data.currency} />
+        </div>
         <p className={`type-title @[52rem]:text-[min(4.4cqi,3.5rem)] font-medium break-words tabular-nums ${over ? 'text-destructive' : 'text-ink'}`}>
           {formatMoney(data.allowed, data.currency)}
         </p>
@@ -158,10 +161,6 @@ export function SafeToSpendCard() {
 
       {overKey && <p className="text-sm text-destructive">{m[overKey]()}</p>}
       {data.cappedByTarget && <p className="label-mono text-muted-foreground">{m.spending_capped()}</p>}
-
-      <div>
-        <TargetDialog target={data.target} currency={data.currency} />
-      </div>
     </div>
   )
 }

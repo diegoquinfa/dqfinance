@@ -22,5 +22,6 @@ test('statements mix in by date: an overdue one leads, a paid or missing one is 
 })
 
 test('only the five soonest', () => {
-  assert.equal(ids(['26', '27', '28', '29', '30', '31'].map((day) => bill(day, `2026-12-${day}`))).length, 5)
+  const days = ['31', '30', '29', '28', '27', '26'].map((day) => bill(day, `2026-12-${day}`))
+  assert.deepEqual(ids(days), ['26', '27', '28', '29', '30'])
 })

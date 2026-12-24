@@ -30,6 +30,8 @@ export function useTransactionSummary(filters: SummaryFilters) {
   })
 }
 
+export type CategorySpending = InferResponseType<typeof api.api.transactions.summary.categories.$get, 200>[number]
+
 /** Expenses per category and currency for a period, biggest first; they add up to the summary's total. */
 export function useCategorySummary(filters: SummaryFilters) {
   return useQuery({

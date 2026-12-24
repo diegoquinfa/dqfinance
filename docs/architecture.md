@@ -45,7 +45,7 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 - `settings/`: also manages categories; `categories/` holds the query hooks and the category mark (`category-mark.tsx`) that settings, budgets and the movement dialog render. Also the webhooks block: the hooks the app calls when a bill falls due, and the days before it the app warns; `use-due-bill-announcement.ts` is the shell hook that fires the check once per open.
 - `accounts/`: also the adjust-balance dialog and the source picker other forms reuse.
 - `balances/`: the source detail page (`/accounts/$type/$id`), the balance chart and the period totals.
-- `overview/`: the overview (`/overview`). It composes blocks from most features, so it sits after them and nothing imports it. `upcoming-payments.ts` (pure) merges the bills and card statements that fall due next.
+- `overview/`: the overview (`/overview`). It composes blocks from most features, so it sits after them and nothing imports it. `upcoming-payments.ts` (pure) merges the bills and card statements that fall due next; `compare-spending.ts` (pure) holds which period another one compares with, and what changed.
 - `documents/`: the file section on the source detail page, which `balances/source-page.tsx` renders. No page of its own, and it imports only the `SourceRef` type from `accounts/`.
 - `counterparties/`: the contacts list and the contact detail page (`/contacts/$id`).
 - `card-statements/`: the dialog that records a card's statement and its mutation hook; `spending/card-cycle.tsx` opens it.

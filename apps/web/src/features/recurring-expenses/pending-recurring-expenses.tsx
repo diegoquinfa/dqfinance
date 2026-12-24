@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { findSource, sourceKey, useSources, type SourceOption } from '#/features/accounts/sources'
 import { m } from '#/shared/i18n'
 import { formatDay } from '#/shared/dates'
@@ -15,7 +16,8 @@ export function PendingRecurringExpenses({ items }: { items: RecurringExpense[] 
   const { sources, error } = useSources()
   return (
     <>
-      <ul className={rowsClass}>
+      {/* Rows follow their container: the overview renders them in a narrow column. */}
+      <ul className={cn('@container', rowsClass)}>
         {items.map((item) => (
           <PendingItem key={item.id} item={item} source={findSource(sources, sourceKey(item.source))} />
         ))}
@@ -44,9 +46,9 @@ function PendingItem({ item, source }: { item: RecurringExpense; source?: Source
   }
 
   return (
-    <li className="grid gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+    <li className="grid gap-4 py-5 @xl:grid-cols-[minmax(0,1fr)_auto] @xl:items-end">
       <div className="grid gap-1">
-        <p className="text-ink sm:type-heading-sm">{name}</p>
+        <p className="text-ink @xl:type-heading-sm">{name}</p>
         <p className="label-mono text-muted-foreground">{formatDay(nextDueOn)} / {formatMoney(amount, currency)}</p>
       </div>
       <form onSubmit={submit} className="flex max-w-sm flex-wrap items-end gap-2">
@@ -69,7 +71,7 @@ function PendingItem({ item, source }: { item: RecurringExpense; source?: Source
           {m.action_skip()}
         </Button>
       </form>
-      <FieldError className="sm:col-span-2">{confirm.error?.message ?? skip.error?.message}</FieldError>
+      <FieldError className="@xl:col-span-2">{confirm.error?.message ?? skip.error?.message}</FieldError>
     </li>
   )
 }

@@ -17,6 +17,8 @@ Assumptions, not user wording (the request in L1 is open): the design below is t
 - S8. The rail groups its destinations under mono labels, from `shared/navigation.ts`.
 - S9. The overview is its own feature, `features/overview/`, and the `balances -> spending` exception goes away.
 - S10. DESIGN.md, docs/screens.md, docs/architecture.md, docs/components.md and CHANGELOG.md say so; strings in both catalogs.
+- S11 (round 2, L7; replaces the layout of S2, S4, S5, S6): every number sits beside what explains it. Band: balance over its month curve, beside safe-to-spend over the payments (to confirm, then upcoming). Then "Where it went"; then movements beside accounts and cards; then net worth beside its history.
+- S12. "Where it went" says in one sentence how the spending compares with the previous period, up to the same day when the period is still running, and which category rose the most.
 
 ## Tasks
 
@@ -25,6 +27,7 @@ Assumptions, not user wording (the request in L1 is open): the design below is t
 - T3 (S2-S7, S9) inline: the overview. done, 3331d0e
 - T4 (S8) inline: grouped rail. done, e0608cb
 - T5 (S10) inline: docs, browser check at 1440 / 1280 / 1024 / 390, gates. done
+- T6 (S11, S12) inline: round 2 of the overview. done, in the commit that adds this line
 
 ## Log
 
@@ -34,3 +37,7 @@ Assumptions, not user wording (the request in L1 is open): the design below is t
 - L4 Evidence: RED (missing module) then GREEN for `summarize-categories.test.ts`; `upcoming-payments.test.ts` was written with its code, no RED observed. `pnpm check-types && pnpm test && pnpm build` pass. Browser on the demo ledger at 1440 / 1280 / 1024 / 390, light and dark: 0 overflow, axe wcag2a/2aa 0 violations, sections run 01-06 with "To confirm" and 01-05 without, a category's three movements add up to its row (211.80), nine-digit COP amounts stay on one line.
 - L5 A full-page screenshot collapses the charts (it resizes the viewport mid-capture); set a tall viewport instead.
 - L6 Risk: none. The new endpoint and URL parameter are additive, and nothing stored changes.
+- L7 (2026-12-24) user, after seeing it: "Me encanta, sigue mejorando el /overview Yo se que puedes organizarlo mucho mejor. Ingeniatelas"
+- L8 Evidence: `compare-spending.test.ts` was written with its code, no RED observed; the five-soonest test now asserts which five. Gates pass (516 API, 125 + 6 web, 8 scripts). Browser on the demo ledger: 0 overflow at 1440 / 1280 / 1024 / 390, axe 0 violations; confirming a payment removes its block; the sentence follows week, month and previous month, and stays out when there is no previous period. With one payment to confirm the page is 2,643px tall at 1440 (round 1: 2,888); without it, 2,399.
+- L9 Found, not fixed: `settings/session-guard.ts` ignores the error of `getSession`, so a rate-limited session check (429) sends a signed-in user to `/sign-in`.
+- L10 Risk: none. Web layout and one read-only comparison; the pending-payment form keeps its logic and only changes its breakpoints.
