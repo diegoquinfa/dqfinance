@@ -86,8 +86,8 @@ export function Sections({ start = 1, children }: { start?: number; children: Re
  * desktop. Space separates sections, never lines.
  * The label is always a two-line heading: the `// 0X` index above it, the label in `type-heading`.
  * The index comes from the enclosing `<Sections>`; a page never hardcodes it.
- * `stacked` puts the heading on top, so the content takes the 12 columns: for the overview, whose
- * sections pair two blocks each.
+ * `stacked` puts the heading on top, so the content takes the 12 columns: for the overview
+ * and the accounts, whose sections already pair two blocks each.
  */
 export function Section({
   label,

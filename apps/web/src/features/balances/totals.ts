@@ -32,3 +32,16 @@ export function netWorth(
       net: (total.assets - total.liabilities) / 100,
     }))
 }
+
+/** One amount per currency, the primary first and the rest alphabetically. Only currencies that appear. */
+export function sumByCurrency(items: { currency: string; amount: number }[], primary: string) {
+  const cents = new Map<string, number>()
+  for (const item of items) cents.set(item.currency, (cents.get(item.currency) ?? 0) + Math.round(item.amount * 100))
+  return [...cents]
+    .sort(([a], [b]) => (a === primary ? -1 : b === primary ? 1 : a.localeCompare(b)))
+    .map(([currency, total]) => ({ currency, amount: total / 100 }))
+}
+
+/** What part of the total an amount is, in percent. Null for nothing, a debt, or an empty total. */
+export const shareOf = (amount: number, total: number) =>
+  amount > 0 && total > 0 ? Math.min(100, (amount / total) * 100) : null

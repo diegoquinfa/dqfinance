@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useAccounts, findCard, findCardProduct, findProduct } from '#/features/accounts/accounts-api'
+import { AddMenu } from '#/features/accounts/add-menu'
 import { AdjustBalanceDialog } from '#/features/accounts/adjust-balance-dialog'
 import { CardFace } from '#/features/accounts/card-face'
 import { EditCardDialog, EditProductDialog } from '#/features/accounts/edit-dialogs'
@@ -168,6 +169,8 @@ export function SourcePage({ type, id }: SourceRef) {
               currency={product.currency}
             />
           )}
+          {/* A card or a pocket belongs to this product; a pocket holds neither. */}
+          {product && !parent && <AddMenu productId={product.id} />}
           {cardRow && <EditCardDialog card={cardRow} />}
           {parent && (
             <>

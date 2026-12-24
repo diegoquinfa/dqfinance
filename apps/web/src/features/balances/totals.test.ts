@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { netWorth, totalsIn } from './totals.ts'
+import { netWorth, totalsIn, shareOf, sumByCurrency } from './totals.ts'
 
 test('period totals sum one currency in cents', () => {
   const rows = [
@@ -29,4 +29,28 @@ test('net worth keeps currencies apart and lists the primary first', () => {
     { currency: 'USD', assets: 10.1, liabilities: 0, net: 10.1 },
   ])
   assert.deepEqual(netWorth([], [], 'COP'), [{ currency: 'COP', assets: 0, liabilities: 0, net: 0 }])
+})
+
+test('sumByCurrency adds through cents, never mixes currencies and puts the primary first', () => {
+  const items = [
+    { currency: 'COP', amount: 1000 },
+    { currency: 'USD', amount: 0.1 },
+    { currency: 'USD', amount: 0.2 },
+    { currency: 'EUR', amount: -5 },
+  ]
+  assert.deepEqual(sumByCurrency(items, 'USD'), [
+    { currency: 'USD', amount: 0.3 },
+    { currency: 'COP', amount: 1000 },
+    { currency: 'EUR', amount: -5 },
+  ])
+  assert.deepEqual(sumByCurrency([], 'USD'), [])
+})
+
+test('shareOf is a percent of the total, and null when it would say nothing', () => {
+  assert.equal(shareOf(25, 200), 12.5)
+  assert.equal(shareOf(200, 200), 100)
+  assert.equal(shareOf(-5, 200), null)
+  assert.equal(shareOf(0, 200), null)
+  assert.equal(shareOf(10, 0), null)
+  assert.equal(shareOf(300, 200), 100, 'an overdrawn account beside it never pushes the bar past its row')
 })

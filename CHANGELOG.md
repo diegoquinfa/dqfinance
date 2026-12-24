@@ -16,10 +16,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The overview puts every number beside what explains it, shows each figure once, and uses the full content width.
+- `/accounts` separates what you have from what you owe, with totals, each account's share and estimated yield, and the cards drawn as in a wallet; one "Add" menu replaces the per-row ones, and a new pocket can choose its account.
 - The desktop rail groups its destinations: Day to day, Plan, Manage, System.
 
 ### Fixed
 
+- `/accounts` shows an error when the balances fail to load, instead of every account at zero.
 - The balance chart no longer clips its axis labels.
 
 ## [0.1.0] - 2026-12-07
