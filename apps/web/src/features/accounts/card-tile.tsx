@@ -65,7 +65,7 @@ export function CardTile({
               ]}
             />
           </span>
-        ) : (
+        ) : card.kind === 'debit' && (
           <span className="label-mono text-muted-foreground transition-transform duration-500 group-hover:translate-x-1">
             {m.accounts_spends_from({ product: productName })}
           </span>

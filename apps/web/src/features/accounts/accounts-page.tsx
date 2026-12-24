@@ -90,10 +90,11 @@ function HoldingRow({
         </span>
         <span className="flex items-baseline justify-between gap-4">
           <MetaLine items={meta} />
-          {/* The only money in its currency is all of it, so the percent would say nothing. */}
+          {/* The only money in its currency is all of it, so the percent would say nothing.
+              A part never rounds up to the whole. */}
           {share !== null && share < 100 && (
             <span className="label-mono ml-auto shrink-0 text-muted-foreground tabular-nums">
-              {share < 1 ? '< 1' : Math.round(share)}%<span className="sr-only"> {m.accounts_share_of_total()}</span>
+              {share < 1 ? '< 1' : Math.min(99, Math.round(share))}%<span className="sr-only"> {m.accounts_share_of_total()}</span>
             </span>
           )}
         </span>

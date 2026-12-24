@@ -68,6 +68,16 @@ describe('the accounts page', () => {
     expect(within(owed).getByText(formatMoney(40, 'USD'))).toBeTruthy()
   })
 
+  it('never shows a credit card as a debit one, nor a part as the whole', async () => {
+    // A card just created reaches the list before its balance does.
+    respond('balances.$get', { accounts: [holding('p1', 996), holding('k1', 4)], creditCards: [], inTransit: [] })
+    renderPage()
+
+    expect(await screen.findByText(/^99%/)).toBeTruthy()
+    expect(screen.queryByText(/^100%/)).toBeNull()
+    expect(screen.queryByText(m.accounts_spends_from({ product: 'Daily' }))).toBeNull()
+  })
+
   it('says the balances did not load instead of showing every account at zero', async () => {
     fail('balances.$get', 500, 'internal', 'No balances')
     renderPage()
