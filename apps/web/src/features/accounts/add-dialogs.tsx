@@ -1,6 +1,5 @@
 import { currenciesByLabel } from '#/shared/currencies'
 import { m } from '#/shared/i18n'
-import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
 import { CodeCombobox } from '#/shared/ui/code-combobox'
 import { DialogPanel } from '#/shared/ui/dialog-panel'
@@ -46,10 +45,10 @@ export function SubmitRow({
   )
 }
 
-export function AddCashWalletDialog() {
+export function AddCashWalletDialog(dialog: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const create = useCreateCashWallet()
   return (
-    <DialogPanel trigger={<Button variant="link">{m.accounts_add_cash()}</Button>} title={m.accounts_add_cash()}>
+    <DialogPanel {...dialog} title={m.accounts_add_cash()}>
       {(close) => (
         <form
           onSubmit={(event) => {
@@ -78,13 +77,5 @@ export function AddCashWalletDialog() {
         </form>
       )}
     </DialogPanel>
-  )
-}
-
-export function TypeBadge({ children }: { children: React.ReactNode }) {
-  return (
-    <Badge variant="secondary" className="font-normal">
-      {children}
-    </Badge>
   )
 }

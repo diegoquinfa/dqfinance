@@ -9,6 +9,7 @@ import { Input } from '#/shared/ui/input'
 import { Label } from '#/shared/ui/label'
 import { ListSkeleton } from '#/shared/ui/list-skeleton'
 import { Section, Sections } from '#/shared/ui/page'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#/shared/ui/select'
 import { Spinner } from '#/shared/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import { useCreateTransfer } from '../transfers/transfers-api'
@@ -31,6 +32,8 @@ export function NewPocketPage({ productId }: { productId?: string }) {
   const [payout, setPayout] = useState<'daily' | 'monthly'>('monthly')
   // The pocket a previous attempt created, so a retry does not create it twice.
   const [created, setCreated] = useState<string | null>(null)
+  // null means untouched: the account of the link wins, then the first one.
+  const [chosen, setChosen] = useState<string | null>(productId ?? null)
 
   if (accounts.isPending) return <ListSkeleton rows={4} />
   if (accounts.error) {
@@ -42,8 +45,8 @@ export function NewPocketPage({ productId }: { productId?: string }) {
   }
 
   // A pocket lives inside a product, and a pocket cannot hold another pocket.
-  const parent = listProducts(accounts.data).find((product) => product.id === productId)
-  const valid = parent && parent.type !== 'pocket' ? parent : undefined
+  const parents = listProducts(accounts.data).filter((product) => product.type !== 'pocket')
+  const valid = parents.find((product) => product.id === chosen) ?? parents[0]
   const pending = create.isPending || transfer.isPending
 
   const backLink = (
@@ -115,7 +118,7 @@ export function NewPocketPage({ productId }: { productId?: string }) {
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" asChild>
-              <Link to="/accounts">{m.nav_accounts()}</Link>
+              <Link to="/accounts/new">{m.accounts_create_first()}</Link>
             </Button>
           </EmptyContent>
         </Empty>
@@ -129,11 +132,6 @@ export function NewPocketPage({ productId }: { productId?: string }) {
         <div className="grid gap-4 lg:col-span-8">
           {backLink}
           <h1 className="type-title font-medium text-ink">{m.accounts_new_pocket_title()}</h1>
-          {/* The pocket lives inside this account, so it is shown read-only. */}
-          <p className="text-sm text-muted-foreground">
-            {m.label_account()}: {valid.name}
-            {valid.last4 && <span className="label-mono ml-2 text-muted-foreground">•••• {valid.last4}</span>}
-          </p>
         </div>
         {/* Reachable at the top on mobile; the form repeats it at the end. */}
         <div className="lg:col-span-4 lg:justify-self-end">
@@ -176,6 +174,24 @@ export function NewPocketPage({ productId }: { productId?: string }) {
 
         <Section label={m.product_pocket()}>
           <FieldGroup className="max-w-xl">
+            <Field>
+              <FieldLabel htmlFor="new-pocket-parent">{m.accounts_new_pocket_parent()}</FieldLabel>
+              {/* Once the pocket exists it stays where it was created: only the transfer is left to retry. */}
+              <Select value={valid.id} onValueChange={setChosen} disabled={created !== null}>
+                <SelectTrigger id="new-pocket-parent">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {parents.map((product) => (
+                    <SelectItem key={product.id} value={product.id}>
+                      {product.name}
+                      {product.last4 && ` •••• ${product.last4}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
             <Field>
               <FieldLabel htmlFor="new-pocket-name">{m.label_name()}</FieldLabel>
               <Input id="new-pocket-name" name="name" required maxLength={80} autoFocus />

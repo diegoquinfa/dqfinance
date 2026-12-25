@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { NewCardPage } from '#/features/accounts/new-card-page'
 
-// The accounts page links here with the product the user already picked.
+// A product's page links here with itself already picked.
 const newCardSearch = z.object({
   productId: z.string().optional().catch(undefined),
 })
