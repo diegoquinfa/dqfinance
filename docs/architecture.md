@@ -44,11 +44,12 @@ Build on `source.ts` and `compute-balances.ts` instead of re-deriving their rule
 - `onboarding/`: the first-run wizard.
 - `settings/`: also manages categories; `categories/` holds the query hooks and the category mark (`category-mark.tsx`) that settings, budgets and the movement dialog render. Also the webhooks block: the hooks the app calls when a bill falls due, and the days before it the app warns; `use-due-bill-announcement.ts` is the shell hook that fires the check once per open.
 - `accounts/`: also the adjust-balance dialog and the source picker other forms reuse.
-- `balances/`: the overview and the source detail page (`/accounts/$type/$id`).
+- `balances/`: the source detail page (`/accounts/$type/$id`), the balance chart and the period totals.
+- `overview/`: the overview (`/overview`). It composes blocks from most features, so it sits after them and nothing imports it. `upcoming-payments.ts` (pure) merges the bills and card statements that fall due next; `compare-spending.ts` (pure) holds which period another one compares with, and what changed.
 - `documents/`: the file section on the source detail page, which `balances/source-page.tsx` renders. No page of its own, and it imports only the `SourceRef` type from `accounts/`.
 - `counterparties/`: the contacts list and the contact detail page (`/contacts/$id`).
-- `card-statements/`: the dialog that records a card's statement and its mutation hook; the safe-to-spend card opens it.
-- `spending/`: the card on the overview that says how much the user may spend today, and the forecast of the balance day by day.
+- `card-statements/`: the dialog that records a card's statement and its mutation hook; `spending/card-cycle.tsx` opens it.
+- `spending/`: how much the user may spend today, where each credit card stands in its cycle, and the forecast of the balance day by day; the overview renders all three.
 - `savings-goals/`: the savings goals page (`/savings`) and its query hooks.
 - `expected-incomes/`: the expected-income form, row and query hooks used by Recurrentes (`/recurring`).
 - `budgets/`: the budgets page (`/budgets`) and its query hooks.
@@ -64,7 +65,7 @@ A feature imports only from features earlier in this order:
 ```
 admin → categories → settings → accounts → onboarding → documents → counterparties → expected-incomes
            → transactions → recurring-expenses → balances → balance-adjustments → transfers → calendar
-           → card-statements → savings-goals → spending → webhooks → budgets → demo → landing → scheduled → mcp
+           → card-statements → savings-goals → spending → webhooks → budgets → overview → demo → landing → scheduled → mcp
 ```
 
 `auth/` is a foundation in both apps (the API's `email/` and `push/` too), outside the order: any feature may import them. `mcp/` is a leaf adapter at the end of the API order — no other feature may import from `features/mcp/` (`McpContext` lives in `shared/mcp-context.ts`). `settings/` sits at the front because most features read it; importing it is still following the order. `landing/` is the web's signed-out leaf: it composes `auth/` and `demo/`, and no feature imports it.
@@ -80,7 +81,6 @@ The API's dependency order and explicit cross-order exceptions are enforced in C
 - **The web `accounts/` and `balances/` slices reference each other.** `balances/` renders the account rows and the source detail page, and `accounts/sources.ts` reads balances through `balances-api`. Unwinding it means moving the source list and the balance query into `shared/`.
 - **The web `balances/`, `transfers/` and `accounts/` slices reference each other.** `balances/source-page.tsx` opens `transfers/new-transfer-dialog`, which pulls `accounts/sources`, and `accounts/new-pocket-page.tsx` creates a transfer through `transfers/transfers-api` to move money into a pocket, so `balances → transfers → accounts → balances` is a cycle the order cannot express. It is safe because no module runs anything at import time. Nothing else may add edges across the order.
 - **The web `counterparties/` and `transactions/` slices reference each other.** `counterparties/contact-page.tsx` renders the shared movement row and reads the contact list, and `transactions/new-transaction-dialog.tsx` reads the contact list to offer it, so `transactions → counterparties → transactions` is a cycle the order cannot express. It is safe because no module runs anything at import time. Unwinding it means moving `TransactionRow` into `shared/`.
-- **The web `balances/` and `spending/` slices reference each other.** The overview (`balances/`) opens with the safe-to-spend card, so `balances → spending`. The card only reads the spending API, and nothing in `spending/` reads the balances slice, so the edge does not close.
 
 Anything two features need that is not a domain noun moves to `shared/`, and `shared/` imports nothing from `features/`.
 

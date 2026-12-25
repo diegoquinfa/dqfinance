@@ -27,6 +27,7 @@ const ORDER = [
   'spending',
   'webhooks',
   'budgets',
+  'overview',
   'demo',
   'landing',
   'scheduled',
@@ -41,9 +42,6 @@ const ALLOWED_CYCLES = [
   ['accounts', 'balances', 'transfers'],
   ['counterparties', 'transactions'],
 ]
-
-// Documented edges the order cannot express: the overview opens spending, spending never reads back.
-const ALLOWED_EDGES = [['balances', 'spending']]
 
 const positions = new Map(ORDER.map((feature, index) => [feature, index]))
 const importPattern = /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g
@@ -101,8 +99,7 @@ function collectViolations(): string[] {
       }
       if (positions.get(to)! > positions.get(from)!) {
         const cycle = ALLOWED_CYCLES.some((group) => group.includes(from) && group.includes(to))
-        const edgeAllowed = ALLOWED_EDGES.some(([allowedFrom, allowedTo]) => allowedFrom === from && allowedTo === to)
-        if (!cycle && !edgeAllowed) violations.push(`${edge}: imports a later feature`)
+        if (!cycle) violations.push(`${edge}: imports a later feature`)
       }
     }
   }

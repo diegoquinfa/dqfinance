@@ -12,6 +12,8 @@ const transactionsSearch = z.object({
   q: z.string().optional().catch(''),
   // A contact's page links here to see the movements it does not show.
   counterpartyId: z.string().optional().catch(''),
+  // The overview links here from a category.
+  categoryId: z.string().optional().catch(''),
 })
 
 export const Route = createFileRoute('/_app/transactions')({

@@ -61,7 +61,7 @@ export default function ForecastChartGraph({
   const ticks = [points[0]!.label, '10', '20', last.label].filter((label, index, all) => all.indexOf(label) === index)
 
   return (
-    <div className={cn('grid gap-5', className)}>
+    <div className={cn('flex flex-col gap-5', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="label-mono text-muted-foreground">{m.forecast_title()}</p>
         {data.lowest && (
@@ -78,7 +78,8 @@ export default function ForecastChartGraph({
 
       <ChartContainer
         config={config}
-        className="h-56 w-full"
+        // Grows when its cell is taller than the chart needs, so no hole is left under it.
+        className="h-56 max-h-96 min-h-56 w-full grow"
         role="img"
         aria-label={m.forecast_aria({ from: formatDay(points[0]!.at), to: formatDay(last.at) })}
       >

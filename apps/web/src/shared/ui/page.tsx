@@ -86,15 +86,19 @@ export function Sections({ start = 1, children }: { start?: number; children: Re
  * desktop. Space separates sections, never lines.
  * The label is always a two-line heading: the `// 0X` index above it, the label in `type-heading`.
  * The index comes from the enclosing `<Sections>`; a page never hardcodes it.
+ * `stacked` puts the heading on top, so the content takes the 12 columns: for the overview, whose
+ * sections pair two blocks each.
  */
 export function Section({
   label,
   action,
+  stacked = false,
   className,
   children,
 }: {
   label: string
   action?: React.ReactNode
+  stacked?: boolean
   className?: string
   children: React.ReactNode
 }) {
@@ -102,16 +106,21 @@ export function Section({
   const id = useId()
   const index = next?.(id)
   return (
-    <section className={cn('grid gap-5 py-8 md:py-12 lg:grid-cols-12 lg:gap-x-12', className)}>
+    <section className={cn('grid gap-5 py-8', stacked ? 'md:gap-8 md:py-10' : 'md:py-12 lg:grid-cols-12 lg:gap-x-12', className)}>
       {/* The heading is two lines: on mobile the action sits beside the name, not the index. */}
-      <div className="flex items-end justify-between gap-4 lg:col-span-3 lg:flex-col lg:items-start lg:justify-start">
+      <div
+        className={cn(
+          'flex items-end justify-between gap-4',
+          stacked ? 'flex-wrap' : 'lg:col-span-3 lg:flex-col lg:items-start lg:justify-start',
+        )}
+      >
         <h2 className="grid min-w-0 gap-2">
           <Eyebrow index={index} />
           <span className="type-heading font-medium break-words text-ink">{label}</span>
         </h2>
         {action}
       </div>
-      <div className="min-w-0 lg:col-span-9">{children}</div>
+      <div className={cn('min-w-0', !stacked && 'lg:col-span-9')}>{children}</div>
     </section>
   )
 }

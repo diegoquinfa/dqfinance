@@ -6,16 +6,17 @@ export { setUserTimeZone } from './time-zone.ts'
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>()
 const dateOptions = { day: 'numeric', month: 'short', year: 'numeric' } as const
+const shortOptions = { day: 'numeric', month: 'short' } as const
 
-function dateFormat(locale: Locale) {
+function dateFormat(locale: Locale, options: typeof dateOptions | typeof shortOptions = dateOptions) {
   // A formatter would pin the device timezone at construction; keep the unset fallback live.
   const timeZone = zone()
-  if (timeZone === undefined) return new Intl.DateTimeFormat(locale, dateOptions)
+  if (timeZone === undefined) return new Intl.DateTimeFormat(locale, options)
 
-  const key = `${locale}:${timeZone}`
+  const key = `${locale}:${timeZone}:${'year' in options}`
   let format = dateFormats.get(key)
   if (!format) {
-    format = new Intl.DateTimeFormat(locale, { ...dateOptions, timeZone })
+    format = new Intl.DateTimeFormat(locale, { ...options, timeZone })
     dateFormats.set(key, format)
   }
   return format
@@ -49,6 +50,10 @@ export const formatDate = (iso: string, locale: Locale = currentLocale()) => dat
 
 export const formatDay = (day: string, locale: Locale = currentLocale()) =>
   dateFormat(locale).format(new Date(dayToIso(day)))
+
+/** "27 dic": for a list that only reaches the next few weeks, where the year says nothing. */
+export const formatShortDay = (day: string, locale: Locale = currentLocale()) =>
+  dateFormat(locale, shortOptions).format(new Date(dayToIso(day)))
 
 /** The date part of an ISO datetime, in the user's timezone. */
 export const isoToDay = (iso: string) => dayOf(new Date(iso))
