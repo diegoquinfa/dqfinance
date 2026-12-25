@@ -7,6 +7,7 @@ import { createTransaction, createTransactionInput } from './create-transaction'
 import { deleteTransaction } from './delete-transaction'
 import { importTransactions, importTransactionsInput } from './import-transactions'
 import { listTransactions, listTransactionsInput } from './list-transactions'
+import { summarizeCategories } from './summarize-categories'
 import { summarizeTransactions, summarizeTransactionsInput } from './summarize-transactions'
 import { updateTransaction, updateTransactionInput } from './update-transaction'
 
@@ -17,6 +18,9 @@ export const transactionsRoutes = new Hono<AppEnv>()
   )
   .get('/summary', queryParams(summarizeTransactionsInput), async (c) =>
     c.json(await summarizeTransactions(c.var.db, c.var.userId, c.var.locale, c.req.valid('query'))),
+  )
+  .get('/summary/categories', queryParams(summarizeTransactionsInput), async (c) =>
+    c.json(await summarizeCategories(c.var.db, c.var.userId, c.var.locale, c.req.valid('query'))),
   )
   .post('/', jsonBody(createTransactionInput), async (c) =>
     c.json(await createTransaction(c.var.db, c.var.userId, c.req.valid('json'), {}, httpPushEffects(c)), 201),

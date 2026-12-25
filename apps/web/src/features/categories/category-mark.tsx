@@ -101,6 +101,8 @@ export function CategoryMark({
   const Icon =
     icon && icon in CATEGORY_ICON_COMPONENTS ? CATEGORY_ICON_COMPONENTS[icon as CategoryIcon] : undefined
   const tone = markTone(color)
+  // An empty mark would still take the gap beside the name.
+  if (!tone && !Icon) return null
   return (
     <span aria-hidden className={cn('inline-flex shrink-0 items-center gap-1', className)}>
       {tone && <span className="size-2 rounded-full" style={{ backgroundColor: tone }} />}

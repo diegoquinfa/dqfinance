@@ -16,11 +16,10 @@ import {
 } from '#/shared/ui/sidebar'
 
 /**
- * The desktop rail: every destination with its mono label, collapsible to icons.
+ * The desktop rail: every destination with its mono label under its group, collapsible to icons.
  * Below `xl` the shell keeps the top bar and the bottom bar, so this never renders.
  */
 export function AppSidebar({ admin = false }: { admin?: boolean }) {
-  const items = railFor(admin)
   return (
     <nav aria-label={m.nav_main()}>
       <Sidebar collapsible="icon" className="border-r border-line">
@@ -32,23 +31,28 @@ export function AppSidebar({ admin = false }: { admin?: boolean }) {
         </SidebarHeader>
 
         <SidebarContent>
-          <SidebarGroup className="px-3 py-4">
-            <SidebarMenu className="gap-0.5">
-              {items.map(({ to, label, icon: Icon }) => (
-                <SidebarMenuItem key={to}>
-                  <SidebarMenuButton asChild tooltip={label()} className="h-9 px-2 text-muted-foreground">
-                    <Link
-                      to={to}
-                      className="relative before:absolute before:inset-y-2 before:left-0 before:w-px before:bg-signal before:opacity-0 data-[status=active]:text-ink data-[status=active]:before:opacity-100"
-                    >
-                      <Icon aria-hidden strokeWidth={1.5} />
-                      <span className="label-mono group-data-[collapsible=icon]:sr-only">{label()}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
+          {railFor(admin).map((group) => (
+            <SidebarGroup key={group.id} className="px-3 py-3 first:pt-4">
+              <p id={`nav-${group.id}`} className="label-mono px-2 pb-2 text-muted-foreground group-data-[collapsible=icon]:sr-only">
+                {group.label()}
+              </p>
+              <SidebarMenu aria-labelledby={`nav-${group.id}`} className="gap-0.5">
+                {group.items.map(({ to, label, icon: Icon }) => (
+                  <SidebarMenuItem key={to}>
+                    <SidebarMenuButton asChild tooltip={label()} className="h-9 px-2 text-soft">
+                      <Link
+                        to={to}
+                        className="relative before:absolute before:inset-y-2 before:left-0 before:w-px before:bg-signal before:opacity-0 data-[status=active]:text-ink data-[status=active]:before:opacity-100"
+                      >
+                        <Icon aria-hidden strokeWidth={1.5} />
+                        <span className="label-mono group-data-[collapsible=icon]:sr-only">{label()}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
         </SidebarContent>
 
         <SidebarFooter className="border-t border-line p-3 group-data-[collapsible=icon]:p-2">

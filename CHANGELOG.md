@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+### Added
+
+- Spending by category on the overview, with each category's budget, and `GET /api/transactions/summary/categories` behind it.
+- Upcoming payments on the overview: recurring expenses and card statements due in the next 30 days.
+- One sentence on the overview that compares the spending with the previous period and names the category that rose the most.
+- A category filter on `/transactions`, reached from the overview.
+
+### Changed
+
+- The overview puts every number beside what explains it, shows each figure once, and uses the full content width.
+- `/accounts` separates what you have from what you owe, with totals, each account's share and estimated yield, and the cards drawn as in a wallet; one "Add" menu replaces the per-row ones, and a new pocket can choose its account.
+- The desktop rail groups its destinations: Day to day, Plan, Manage, System.
+
+### Fixed
+
+- `/accounts` shows an error when the balances fail to load, instead of every account at zero.
+- The balance chart no longer clips its axis labels.
+
 ## [0.1.0] - 2026-12-07
 
 First versioned release promoting `develop` to `main`.

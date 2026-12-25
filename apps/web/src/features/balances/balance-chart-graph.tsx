@@ -125,7 +125,7 @@ export default function BalanceChartGraph({ currency, source, className }: Balan
         >
           <CartesianGrid vertical={false} stroke="var(--line)" />
           <YAxis
-            width={56}
+            width={72}
             tickCount={4}
             tickLine={false}
             axisLine={false}

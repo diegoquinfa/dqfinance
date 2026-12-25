@@ -21,7 +21,8 @@ export function DialogPanel({
   onOpenChange,
   children,
 }: {
-  trigger: React.ReactNode
+  /** Left out when something else opens it, like a menu item, through `open`. */
+  trigger?: React.ReactNode
   title: string
   description?: string
   open?: boolean
@@ -35,7 +36,7 @@ export function DialogPanel({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

@@ -30,6 +30,17 @@ export function useTransactionSummary(filters: SummaryFilters) {
   })
 }
 
+export type CategorySpending = InferResponseType<typeof api.api.transactions.summary.categories.$get, 200>[number]
+
+/** Expenses per category and currency for a period, biggest first; they add up to the summary's total. */
+export function useCategorySummary(filters: SummaryFilters) {
+  return useQuery({
+    queryKey: [queryKeys.transactions, 'summary-categories', filters],
+    queryFn: async () => unwrap(api.api.transactions.summary.categories.$get({ query: filters })),
+    placeholderData: (previous) => previous,
+  })
+}
+
 /** Recording a movement changes balances too. */
 function useInvalidateTransactions() {
   const queryClient = useQueryClient()

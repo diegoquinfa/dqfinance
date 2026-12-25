@@ -1,18 +1,17 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { CardStatementDialog } from '#/features/card-statements/card-statement-dialog'
 import { useUpdateSettings } from '#/features/settings/settings-api'
-import { formatDay } from '#/shared/dates'
 import { m } from '#/shared/i18n'
 import { formatMoney } from '#/shared/money'
 import { Button } from '#/shared/ui/button'
 import { DialogPanel } from '#/shared/ui/dialog-panel'
-import { Eyebrow, rowsClass } from '#/shared/ui/page'
+import { Eyebrow } from '#/shared/ui/page'
 import { Field, FieldError, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
+import { Skeleton } from '#/shared/ui/skeleton'
 import { Spinner } from '#/shared/ui/spinner'
-import { useSafeToSpend, type SafeToSpend } from './spending-api'
+import { useSafeToSpend } from './spending-api'
 import { overspendKey } from './overspend-key'
 import { invalidateFor } from '#/shared/invalidation'
 
@@ -39,9 +38,9 @@ function TargetDialog({ target, currency }: { target: number | null; currency: s
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button variant="outline" size="sm">
+        <button type="button" className="label-mono link-draw shrink-0 text-ink">
           {m.spending_set_target()}
-        </Button>
+        </button>
       }
       title={m.spending_target()}
       description={m.spending_target_hint()}
@@ -91,67 +90,13 @@ function TargetDialog({ target, currency }: { target: number | null; currency: s
   )
 }
 
-/** One credit card in its cycle: what its last statement still asks for, and when (design D16). */
-function CardCycleRow({ card }: { card: SafeToSpend['cards'][number] }) {
-  // The statement of the last cut, once the user recorded it.
-  const current = card.statementMissing ? null : card.statement
-  const closedOn = current?.closedOn ?? card.lastCutOn
-  const dueOn = current?.dueOn ?? card.dueOn
-  return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-4">
-      <span className="truncate text-ink">{card.name}</span>
-      <span className="text-right">
-        {current &&
-          (current.remaining > 0 ? (
-            <span className="font-medium text-ink tabular-nums">{formatMoney(current.remaining, card.currency)}</span>
-          ) : (
-            <span className="label-mono text-income">{m.spending_card_paid()}</span>
-          ))}
-      </span>
-      <span className="label-mono truncate text-muted-foreground">
-        {closedOn && dueOn
-          ? m.spending_card_cycle({ cut: formatDay(closedOn), due: formatDay(dueOn) })
-          : m.spending_card_no_days()}
-      </span>
-      <span className="text-right">
-        <CardStatementDialog
-          cardId={card.id}
-          cardName={card.name}
-          closedOn={closedOn}
-          dueOn={dueOn}
-          payment={current?.payment}
-          trigger={
-            <button type="button" className="label-mono link-draw text-ink">
-              {current ? m.action_edit() : m.spending_card_record()}
-            </button>
-          }
-        />
-      </span>
-      {current && current.paid > 0 && current.remaining > 0 && (
-        <span className="label-mono col-span-2 text-muted-foreground tabular-nums">
-          {m.spending_card_paid_of({
-            paid: formatMoney(current.paid, card.currency),
-            payment: formatMoney(current.payment, card.currency),
-          })}
-        </span>
-      )}
-      {card.cycleCharges > 0 && (
-        <span className="label-mono col-span-2 text-muted-foreground tabular-nums">
-          {m.spending_card_charges({ amount: formatMoney(card.cycleCharges, card.currency) })}
-        </span>
-      )}
-    </li>
-  )
-}
-
 /**
  * The number the user checks most: how much may I spend today. What the accounts hold, the bills
- * and card payments still due, the days left in the month, and the cap the user set. Below it, each
- * credit card with what its statement asks for.
+ * and card payments still due, the days left in the month, and the cap the user set.
  */
 export function SafeToSpendCard() {
   const safe = useSafeToSpend()
-  if (safe.isPending) return null
+  if (safe.isPending) return <Skeleton className="h-40 w-full" aria-busy="true" />
   if (safe.error) {
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -165,8 +110,13 @@ export function SafeToSpendCard() {
   return (
     <div className="grid gap-5">
       <div className="grid gap-2">
-        <Eyebrow>{m.spending_title()}</Eyebrow>
-        <p className={`type-heading font-medium break-words tabular-nums ${over ? 'text-destructive' : 'text-ink'}`}>
+        <div className="flex items-baseline justify-between gap-4">
+          <h2>
+            <Eyebrow>{m.spending_title()}</Eyebrow>
+          </h2>
+          <TargetDialog target={data.target} currency={data.currency} />
+        </div>
+        <p className={`type-title @[52rem]:text-[min(4.4cqi,3.5rem)] font-medium break-words tabular-nums ${over ? 'text-destructive' : 'text-ink'}`}>
           {formatMoney(data.allowed, data.currency)}
         </p>
         <p className="label-mono text-muted-foreground">
@@ -211,21 +161,6 @@ export function SafeToSpendCard() {
 
       {overKey && <p className="text-sm text-destructive">{m[overKey]()}</p>}
       {data.cappedByTarget && <p className="label-mono text-muted-foreground">{m.spending_capped()}</p>}
-
-      <div>
-        <TargetDialog target={data.target} currency={data.currency} />
-      </div>
-
-      {data.cards.length > 0 && (
-        <div className="grid gap-3">
-          <Eyebrow>{m.spending_cards()}</Eyebrow>
-          <ul className={rowsClass}>
-            {data.cards.map((card) => (
-              <CardCycleRow key={card.id} card={card} />
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   )
 }

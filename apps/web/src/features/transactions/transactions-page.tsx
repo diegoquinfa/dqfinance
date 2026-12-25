@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { useSources, type SourceOption } from '#/features/accounts/sources'
 import { SourceSelect } from '#/features/accounts/source-select'
+import { useCategories } from '#/features/categories/categories-api'
 import { formatDay, isoToDay } from '#/shared/dates'
 import { m } from '#/shared/i18n'
 import { dayAfter } from '#/shared/periods'
@@ -116,6 +117,9 @@ export function TransactionsPage() {
   const source = parseSourceParam(search.source)
   const filters: Filters = { source: source ? search.source ?? '' : '', from: search.from ?? '', to: search.to ?? '' }
   const counterpartyId = search.counterpartyId ?? ''
+  const categoryId = search.categoryId ?? ''
+  // With the system ones: fees and FX differences are spending too, so a link can point at them.
+  const categories = useCategories(undefined, true)
   const { sources } = useSources()
   const selected = sources.find((option) => option.key === filters.source)
 
@@ -151,8 +155,11 @@ export function TransactionsPage() {
     // The API's `to` is exclusive: the picked end day is included by sending the day after it.
     to: filters.to ? dayAfter(filters.to) : undefined,
     counterpartyId: counterpartyId || undefined,
+    categoryId: categoryId || undefined,
     q: q || undefined,
   })
+
+  const categoryName = categories.data?.find((category) => category.id === categoryId)?.name ?? m.label_category()
 
   // On mobile the sheet hides the values, so each active filter shows as a chip that clears it.
   const chips = [
@@ -223,6 +230,21 @@ export function TransactionsPage() {
             <ToggleGroupItem value="income">{m.label_income()}</ToggleGroupItem>
           </ToggleGroup>
         </div>
+
+        {/* A category has no field on any size, so its chip always shows; the rest only repeat the sheet. */}
+        {categoryId && (
+          <div className="lg:col-span-12">
+            <button
+              type="button"
+              className={toggleVariants({ variant: 'outline' })}
+              aria-label={m.transactions_remove_filter({ filter: categoryName })}
+              onClick={() => setFilters({ categoryId: '' })}
+            >
+              {categoryName}
+              <X aria-hidden />
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 lg:hidden">
           {chips.map((chip) => (
