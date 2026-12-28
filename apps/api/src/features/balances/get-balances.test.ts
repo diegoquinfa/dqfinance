@@ -116,14 +116,6 @@ function seedRandomizedLedger(seed: number) {
   return { sqlite, d1, transferIds }
 }
 
-const normalizeDebtOrder = (balances: Awaited<ReturnType<typeof getBalances>>) => ({
-  ...balances,
-  creditCards: balances.creditCards.map((c) => ({
-    ...c,
-    debts: [...c.debts].sort((a, b) => a.currency.localeCompare(b.currency)),
-  })),
-})
-
 test('getBalances SQL aggregation matches computeBalancesAt to the exact cent across 150 randomized ledgers', async () => {
   for (let seed = 1; seed <= 150; seed++) {
     const { d1, transferIds } = seedRandomizedLedger(seed)
@@ -132,9 +124,7 @@ test('getBalances SQL aggregation matches computeBalancesAt to the exact cent ac
     const excludeId = seed % 3 === 0 ? transferIds[seed % transferIds.length] : undefined
     const expected = computeBalancesAt({ ...(await getLedger(db, USER_ID, excludeId)), at: now })
     const actual = await getBalances(db, USER_ID, excludeId, now)
-    // Two transfers on the same card at the exact same receivedAt millisecond have no defined SQL order;
-    // every balance, debt cent, cost basis, credit limit, available amount, and inTransit order must match exactly.
-    assert.deepStrictEqual(normalizeDebtOrder(actual), normalizeDebtOrder(expected), `mismatch on seed ${seed} (exclude=${excludeId ?? 'none'})`)
+    assert.deepStrictEqual(actual, expected, `mismatch on seed ${seed} (exclude=${excludeId ?? 'none'})`)
   }
 })
 
@@ -154,17 +144,13 @@ test('getBalances handles empty user, simultaneous observed adjustments, zero-cr
   // Same ID 'shared' used as product, cash_wallet, and credit card + simultaneous observed adjustments + zero-crossing foreign debt
   {
     const { sqlite, d1 } = openTestDb()
+    seedMinimalUser(sqlite)
     sqlite.exec(`
-      insert into user (id, name, email, email_verified, created_at, updated_at) values ('user-diff', 'A', 'a@t.co', 1, 0, 0);
-      insert into category (id, user_id, name, kind, created_at) values ('c-exp', 'user-diff', 'E', 'expense', 0), ('c-inc', 'user-diff', 'I', 'income', 0);
-      insert into bank (id, user_id, name, created_at) values ('b1', 'user-diff', 'B', 0);
-      insert into bank_account (id, user_id, bank_id, name, created_at) values ('ba1', 'user-diff', 'b1', 'A', 0);
       insert into product (id, user_id, bank_account_id, type, name, currency, created_at) values ('shared', 'user-diff', 'ba1', 'savings', 'P', 'COP', 0);
       insert into cash_wallet (id, user_id, name, currency, created_at) values ('shared', 'user-diff', 'W', 'COP', 0);
       insert into card (id, user_id, product_id, kind, name, credit_limit_cents, created_at) values ('shared', 'user-diff', 'shared', 'credit', 'CC', 1000000, 0);
       insert into balance_adjustment (id, user_id, product_id, currency, observed_balance_cents, delta_cents, adjusted_at)
-      values ('a1', 'user-diff', 'shared', 'COP', 100, 0, ${BASE + DAY}),
-             ('a2', 'user-diff', 'shared', 'COP', 999, 0, ${BASE + DAY});
+      values ('a1', 'user-diff', 'shared', 'COP', 100, 0, ${BASE + DAY}), ('a2', 'user-diff', 'shared', 'COP', 999, 0, ${BASE + DAY});
       insert into "transaction" (id, user_id, type, amount_cents, currency, primary_amount_cents, product_id, cash_wallet_id, card_id, category_id, occurred_at)
       values ('t1', 'user-diff', 'income', 50, 'COP', null, 'shared', null, null, 'c-inc', ${BASE + 2 * DAY}),
              ('t2', 'user-diff', 'income', 77, 'COP', null, null, 'shared', null, 'c-inc', ${BASE + 2 * DAY}),
@@ -178,11 +164,139 @@ test('getBalances handles empty user, simultaneous observed adjustments, zero-cr
     const expected = computeBalancesAt({ ...(await getLedger(db, USER_ID)), at: now })
     const actual = await getBalances(db, USER_ID, undefined, now)
     assert.deepStrictEqual(actual, expected)
-    // Product 'shared': 999 (winning observed adjustment at tie) + 50 - 390000 = -388951.
     assert.equal(actual.accounts.find((a) => a.ref.type === 'product')!.balanceCents, -388_951)
-    // Cash wallet 'shared': 77 (unaffected by product's adjustment!).
     assert.equal(actual.accounts.find((a) => a.ref.type === 'cash_wallet')!.balanceCents, 77)
-    // Foreign USD debt reset cleanly at t=2d when paid off (100 - 100 = 0), so t4 keeps only 25 USD / 125000 COP.
     assert.deepStrictEqual(actual.creditCards[0]!.debts, [{ currency: 'USD', amountCents: 25, costBasisCents: 125_000 }])
   }
+})
+
+function seedMinimalUser(sqlite: ReturnType<typeof openTestDb>['sqlite']) {
+  sqlite.exec(`
+    insert into user (id, name, email, email_verified, created_at, updated_at) values ('user-diff', 'A', 'a@t.co', 1, 0, 0);
+    insert into category (id, user_id, name, kind, created_at) values ('c-exp', 'user-diff', 'E', 'expense', 0), ('c-inc', 'user-diff', 'I', 'income', 0);
+    insert into bank (id, user_id, name, created_at) values ('b1', 'user-diff', 'B', 0);
+    insert into bank_account (id, user_id, bank_id, name, created_at) values ('ba1', 'user-diff', 'b1', 'A', 0);
+  `)
+}
+
+function trackD1(d1: D1Database, onStandalone?: () => void) {
+  const stats = { batchCalls: 0, lastBatchSize: 0, standaloneCalls: 0, totalStatements: 0 }
+  const wrap = <T>(fn: () => Promise<T>) => () => {
+    stats.standaloneCalls++
+    stats.totalStatements++
+    onStandalone?.()
+    return fn()
+  }
+  const proxy = {
+    prepare: (q: string) => ({
+      bind: (...p: unknown[]) => {
+        const b = d1.prepare(q).bind(...p)
+        return { ...b, all: wrap(() => b.all()), raw: wrap(() => b.raw()), run: wrap(() => b.run()), first: wrap(() => b.first()) }
+      },
+    }),
+    batch: (stmts: unknown[]) => {
+      stats.batchCalls++
+      stats.lastBatchSize = stmts.length
+      stats.totalStatements += stmts.length
+      return d1.batch(stmts as never)
+    },
+    exec: (q: string) => d1.exec(q),
+  } as unknown as D1Database
+  return { proxy, stats }
+}
+
+test('getBalances matches getLedger on simultaneous foreign receipts hitting zero debt regardless of insertion order', async () => {
+  for (const reverseInsert of [false, true]) {
+    const { sqlite, d1 } = openTestDb()
+    seedMinimalUser(sqlite)
+    sqlite.exec(`
+      insert into product (id, user_id, bank_account_id, type, name, currency, created_at) values ('p1', 'user-diff', 'ba1', 'savings', 'P', 'COP', 0);
+      insert into card (id, user_id, product_id, kind, name, credit_limit_cents, created_at) values ('cc1', 'user-diff', 'p1', 'credit', 'CC', 1000000, 0);
+      insert into "transaction" (id, user_id, type, amount_cents, currency, primary_amount_cents, card_id, category_id, occurred_at)
+      values ('tx1', 'user-diff', 'expense', 100, 'USD', 100000, 'cc1', 'c-exp', ${BASE + DAY});
+    `)
+    const rows = [
+      `('tr-z', 'user-diff', 'p1', 'cc1', 85000, 'COP', 100, 'USD', 85000, ${BASE + 3 * DAY}, ${BASE + 2 * DAY})`,
+      `('tr-a', 'user-diff', 'p1', 'cc1', 75000, 'COP', 100, 'USD', 75000, ${BASE + DAY}, ${BASE + 2 * DAY})`,
+    ]
+    if (reverseInsert) rows.reverse()
+    sqlite.exec(`
+      insert into transfer (id, user_id, from_product_id, to_card_id, sent_amount_cents, sent_currency, received_amount_cents, received_currency, cost_basis_cents, sent_at, received_at)
+      values ${rows.join(', ')};
+    `)
+    const db = createDb(d1)
+    const now = new Date(BASE + 10 * DAY)
+    const expected = computeBalancesAt({ ...(await getLedger(db, USER_ID)), at: now })
+    const actual = await getBalances(db, USER_ID, undefined, now)
+    assert.deepStrictEqual(actual, expected)
+    // Deterministic id order runs tr-a first (100 - 100 = 0, resetting basis), leaving tr-z (-100 / -85000).
+    assert.deepStrictEqual(actual.creditCards[0]!.debts, [{ currency: 'USD', amountCents: -100, costBasisCents: -85_000 }])
+  }
+})
+
+test('getBalances keeps product, cash_wallet, and card separate when sharing an ID with zero observed adjustments', async () => {
+  const { sqlite, d1 } = openTestDb()
+  seedMinimalUser(sqlite)
+  sqlite.exec(`
+    insert into product (id, user_id, bank_account_id, type, name, currency, created_at) values ('shared', 'user-diff', 'ba1', 'savings', 'P', 'COP', 0);
+    insert into cash_wallet (id, user_id, name, currency, created_at) values ('shared', 'user-diff', 'W', 'COP', 0);
+    insert into card (id, user_id, product_id, kind, name, credit_limit_cents, created_at) values ('shared', 'user-diff', 'shared', 'credit', 'CC', 1000000, 0);
+    insert into "transaction" (id, user_id, type, amount_cents, currency, product_id, cash_wallet_id, card_id, category_id, occurred_at)
+    values ('t1', 'user-diff', 'expense', 389950, 'COP', 'shared', null, null, 'c-exp', ${BASE + DAY}),
+           ('t2', 'user-diff', 'income', 77, 'COP', null, 'shared', null, 'c-inc', ${BASE + DAY}),
+           ('t3', 'user-diff', 'expense', 1200, 'COP', null, null, 'shared', 'c-exp', ${BASE + DAY});
+  `)
+  const db = createDb(d1)
+  const now = new Date(BASE + 10 * DAY)
+  const expected = computeBalancesAt({ ...(await getLedger(db, USER_ID)), at: now })
+  const actual = await getBalances(db, USER_ID, undefined, now)
+  assert.deepStrictEqual(actual, expected)
+  assert.equal(actual.accounts.find((a) => a.ref.type === 'product')!.balanceCents, -389_950)
+  assert.equal(actual.accounts.find((a) => a.ref.type === 'cash_wallet')!.balanceCents, 77)
+  assert.equal(actual.creditCards[0]!.totalCents, 1_200)
+})
+
+test('getBalances reads adjustments and anchored aggregations in one atomic batch snapshot', async () => {
+  const { sqlite, d1 } = openTestDb()
+  seedMinimalUser(sqlite)
+  sqlite.exec(`
+    insert into product (id, user_id, bank_account_id, type, name, currency, created_at) values ('p1', 'user-diff', 'ba1', 'savings', 'P', 'COP', 0);
+    insert into "transaction" (id, user_id, type, amount_cents, currency, product_id, category_id, occurred_at)
+    values ('t1', 'user-diff', 'income', 50, 'COP', 'p1', 'c-inc', ${BASE + DAY});
+  `)
+  const { proxy, stats } = trackD1(d1, () => {
+    sqlite.exec(`insert or ignore into balance_adjustment (id, user_id, product_id, currency, observed_balance_cents, delta_cents, adjusted_at) values ('a-race', 'user-diff', 'p1', 'COP', 100, 50, ${BASE + 2 * DAY})`)
+  })
+  const now = new Date(BASE + 10 * DAY)
+  const beforeWrite = await getBalances(createDb(proxy), USER_ID, undefined, now)
+  assert.deepStrictEqual(stats, { batchCalls: 1, lastBatchSize: 8, standaloneCalls: 0, totalStatements: 8 })
+  assert.equal(beforeWrite.accounts[0]!.balanceCents, 50)
+
+  sqlite.exec(`insert into balance_adjustment (id, user_id, product_id, currency, observed_balance_cents, delta_cents, adjusted_at) values ('a-after', 'user-diff', 'p1', 'COP', 100, 50, ${BASE + 2 * DAY})`)
+  assert.equal((await getBalances(createDb(proxy), USER_ID, undefined, now)).accounts[0]!.balanceCents, 100)
+})
+
+test('getBalances uses a constant query count regardless of adjusted foreign card/currency pair count', async () => {
+  const { sqlite, d1 } = openTestDb()
+  seedMinimalUser(sqlite)
+  sqlite.exec(`insert into product (id, user_id, bank_account_id, type, name, currency, created_at) values ('p1', 'user-diff', 'ba1', 'savings', 'P', 'COP', 0);`)
+  const insCard = sqlite.prepare(`insert into card (id, user_id, product_id, kind, name, credit_limit_cents, created_at) values (?, 'user-diff', 'p1', 'credit', ?, 10000000, ?)`)
+  const insTx = sqlite.prepare(`insert into "transaction" (id, user_id, type, amount_cents, currency, primary_amount_cents, card_id, category_id, occurred_at) values (?, 'user-diff', 'expense', 100, ?, 400000, ?, 'c-exp', ?)`)
+  const insTr = sqlite.prepare(`insert into transfer (id, user_id, from_product_id, to_card_id, sent_amount_cents, sent_currency, received_amount_cents, received_currency, cost_basis_cents, sent_at, received_at) values (?, 'user-diff', 'p1', ?, 100000, 'COP', 25, ?, 100000, ?, ?)`)
+  const insAdj = sqlite.prepare(`insert into balance_adjustment (id, user_id, card_id, currency, observed_balance_cents, delta_cents, adjusted_at) values (?, 'user-diff', ?, ?, 90, 15, ?)`)
+  for (let c = 0; c < 3; c++) {
+    insCard.run(`cc-${c}`, `CC ${c}`, c)
+    for (const cur of ['USD', 'EUR', 'GBP', 'JPY', 'MXN']) {
+      insTx.run(`tx-${c}-${cur}`, cur, `cc-${c}`, BASE + DAY)
+      insTr.run(`tr-${c}-${cur}`, `cc-${c}`, cur, BASE + 2 * DAY, BASE + 2 * DAY)
+      insAdj.run(`adj-${c}-${cur}`, `cc-${c}`, cur, BASE + 3 * DAY)
+    }
+  }
+  const { proxy, stats } = trackD1(d1)
+  const now = new Date(BASE + 10 * DAY)
+  const expected = computeBalancesAt({ ...(await getLedger(createDb(d1), USER_ID, 'tr-0-USD')), at: now })
+  const actual = await getBalances(createDb(proxy), USER_ID, 'tr-0-USD', now)
+  assert.deepStrictEqual(actual, expected)
+  // 15 adjusted foreign pairs must run in constant 10 statements (8 Wave 1 + 2 Wave 2), never 2 * pairs.
+  assert.deepStrictEqual(stats, { batchCalls: 2, lastBatchSize: 2, standaloneCalls: 0, totalStatements: 10 })
 })

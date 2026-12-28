@@ -26,6 +26,7 @@ export type Ledger = {
   cashWallets: { id: string; name: string; currency: string }[]
   cards: { id: string; name: string; kind: 'debit' | 'credit'; productId: string; currency: string; creditLimitCents: number | null }[]
   transactions: {
+    id?: string
     type: 'income' | 'expense'
     amountCents: number
     currency: string
@@ -36,6 +37,7 @@ export type Ledger = {
     occurredAt: Date
   }[]
   transfers: {
+    id?: string
     fromProductId: string | null
     fromCashWalletId: string | null
     toProductId: string | null
@@ -50,6 +52,7 @@ export type Ledger = {
     receivedAt: Date | null
   }[]
   adjustments: {
+    id?: string
     productId: string | null
     cashWalletId: string | null
     cardId: string | null
@@ -107,21 +110,25 @@ function walk(ledger: Ledger): { balances: Balances; deltas: Map<Ledger['adjustm
 }
 
 type Movement =
-  | { at: number; rank: 0; kind: 'transaction'; row: Ledger['transactions'][number] }
-  | { at: number; rank: 0; kind: 'transferSent'; row: Ledger['transfers'][number]; index: number }
-  | { at: number; rank: 0; kind: 'transferReceived'; row: Ledger['transfers'][number]; index: number }
-  | { at: number; rank: 1; kind: 'adjustment'; row: Ledger['adjustments'][number] }
+  | { at: number; order: 0; kind: 'transaction'; row: Ledger['transactions'][number] }
+  | { at: number; order: 1; kind: 'transferSent'; row: Ledger['transfers'][number]; index: number }
+  | { at: number; order: 2; kind: 'transferReceived'; row: Ledger['transfers'][number]; index: number }
+  | { at: number; order: 3; kind: 'adjustment'; row: Ledger['adjustments'][number] }
 
-// The stable order puts charges and both legs of a transfer before adjustments at the same instant.
+// Matches SQLite BINARY collation on primary-key ids (strict weak order; omitted ids sort after defined ones).
+const cmpId = (a?: string, b?: string) =>
+  a === b ? 0 : a === undefined ? 1 : b === undefined ? -1 : a < b ? -1 : 1
+
+// Charges and both legs of a transfer precede adjustments at the same instant, with id breaking same-kind ties.
 const sortMovements = (ledger: Ledger): Movement[] =>
   [
-    ...ledger.transactions.map((row): Movement => ({ at: row.occurredAt.getTime(), rank: 0, kind: 'transaction', row })),
-    ...ledger.transfers.map((row, index): Movement => ({ at: row.sentAt.getTime(), rank: 0, kind: 'transferSent', row, index })),
+    ...ledger.transactions.map((row): Movement => ({ at: row.occurredAt.getTime(), order: 0, kind: 'transaction', row })),
+    ...ledger.transfers.map((row, index): Movement => ({ at: row.sentAt.getTime(), order: 1, kind: 'transferSent', row, index })),
     ...ledger.transfers.flatMap((row, index): Movement[] =>
-      row.receivedAt ? [{ at: row.receivedAt.getTime(), rank: 0, kind: 'transferReceived', row, index }] : [],
+      row.receivedAt ? [{ at: row.receivedAt.getTime(), order: 2, kind: 'transferReceived', row, index }] : [],
     ),
-    ...ledger.adjustments.map((row): Movement => ({ at: row.adjustedAt.getTime(), rank: 1, kind: 'adjustment', row })),
-  ].sort((a, b) => a.at - b.at || a.rank - b.rank)
+    ...ledger.adjustments.map((row): Movement => ({ at: row.adjustedAt.getTime(), order: 3, kind: 'adjustment', row })),
+  ].sort((a, b) => a.at - b.at || a.order - b.order || cmpId(a.row.id, b.row.id))
 
 function createReplay(
   ledger: Ledger,

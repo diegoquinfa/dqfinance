@@ -1,4 +1,4 @@
-import { and, eq, lte, ne, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { fromCents } from '../../shared/money'
 import { bank, bankAccount, card, cashWallet, product } from '../accounts/account.schema'
@@ -56,6 +56,7 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .where(eq(card.userId, userId)),
     db
       .select({
+        id: transaction.id,
         type: transaction.type,
         amountCents: transaction.amountCents,
         currency: transaction.currency,
@@ -69,6 +70,7 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .where(eq(transaction.userId, userId)),
     db
       .select({
+        id: transfer.id,
         fromProductId: transfer.fromProductId,
         fromCashWalletId: transfer.fromCashWalletId,
         toProductId: transfer.toProductId,
@@ -86,6 +88,7 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .where(and(eq(transfer.userId, userId), excludeTransferId ? ne(transfer.id, excludeTransferId) : undefined)),
     db
       .select({
+        id: balanceAdjustment.id,
         productId: balanceAdjustment.productId,
         cashWalletId: balanceAdjustment.cashWalletId,
         cardId: balanceAdjustment.cardId,
@@ -97,53 +100,19 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .from(balanceAdjustment)
       .where(eq(balanceAdjustment.userId, userId)),
   ])
-  const ledger = { products, cashWallets, cards, transactions, transfers, adjustments } satisfies Ledger
-  return ledger
+  return {
+    products,
+    cashWallets,
+    cards,
+    transactions: transactions as Ledger['transactions'],
+    transfers: transfers as Ledger['transfers'],
+    adjustments: adjustments as Ledger['adjustments'],
+  } satisfies Ledger
 }
 
 /** Every balance, card debt, and in-transit amount of a user as of `now` (in cents). */
 export async function getBalances(db: Db, userId: string, excludeTransferId?: string, now = new Date()): Promise<Balances> {
-  const nowMs = now.getTime()
-  const adjustments = db
-    .select({
-      productId: balanceAdjustment.productId,
-      cashWalletId: balanceAdjustment.cashWalletId,
-      cardId: balanceAdjustment.cardId,
-      currency: balanceAdjustment.currency,
-      observedBalanceCents: balanceAdjustment.observedBalanceCents,
-      deltaCents: balanceAdjustment.deltaCents,
-      adjustedAt: balanceAdjustment.adjustedAt,
-      rowId: sql<number>`"balance_adjustment".rowid`,
-    })
-    .from(balanceAdjustment)
-    .where(and(eq(balanceAdjustment.userId, userId), lte(balanceAdjustment.adjustedAt, now)))
-  const loadForeignTransfers = (cardId: string, currency: string) =>
-    db
-      .select({
-        fromProductId: transfer.fromProductId,
-        fromCashWalletId: transfer.fromCashWalletId,
-        toProductId: transfer.toProductId,
-        toCashWalletId: transfer.toCashWalletId,
-        toCardId: transfer.toCardId,
-        sentAmountCents: transfer.sentAmountCents,
-        sentCurrency: transfer.sentCurrency,
-        receivedAmountCents: transfer.receivedAmountCents,
-        receivedCurrency: transfer.receivedCurrency,
-        costBasisCents: transfer.costBasisCents,
-        sentAt: transfer.sentAt,
-        receivedAt: transfer.receivedAt,
-        rowId: sql<number>`"transfer".rowid`,
-      })
-      .from(transfer)
-      .where(and(
-        eq(transfer.userId, userId),
-        eq(transfer.toCardId, cardId),
-        eq(transfer.receivedCurrency, currency),
-        lte(transfer.sentAt, now),
-        sql`${transfer.receivedAt} is not null and ${transfer.receivedAt} <= ${nowMs}`,
-        excludeTransferId ? ne(transfer.id, excludeTransferId) : undefined,
-      ))
-  return getBalancesFromSql(db, userId, adjustments, loadForeignTransfers, excludeTransferId, now)
+  return getBalancesFromSql(db, userId, excludeTransferId, now)
 }
 
 /** Decimal amounts for HTTP and MCP responses. */
