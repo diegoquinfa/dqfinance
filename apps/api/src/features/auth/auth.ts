@@ -308,6 +308,8 @@ export function createAuth(
       window: 60,
       max: 60,
       customRules: {
+        // Read on every boot and navigation; throttling it locks active users out with 429.
+        '/get-session': false,
         '/sign-in/email': { window: 300, max: 10 },
         '/request-password-reset': { window: 3600, max: 5 },
         // A code short enough to guess in a few thousand tries stays out of reach.

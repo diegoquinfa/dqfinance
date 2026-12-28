@@ -2,23 +2,46 @@ import type { AppType } from '@dqfinance/api/app-type'
 import { hc } from 'hono/client'
 import { currentLocale, m } from './i18n'
 
+export const REQUEST_TIMEOUT_MS = 15_000
+
+const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 409, 422, 429])
+
+/** Skip retrying deterministic 4xx API errors; retry network and 5xx failures once. */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 1) return false
+  if (error instanceof ApiError && NON_RETRYABLE_STATUSES.has(error.status)) return false
+  return true
+}
+
+/** Composes a per-request abort timeout with any caller-supplied AbortSignal. */
+export function createTimeoutFetch(timeoutMs = REQUEST_TIMEOUT_MS, baseFetch: typeof fetch = fetch): typeof fetch {
+  return (input, init) => {
+    const timeout = AbortSignal.timeout(timeoutMs)
+    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
+    return baseFetch(input, { ...init, signal })
+  }
+}
+
 /**
  * One client for the whole app: cookies for the session, and the locale for translated responses.
  * The API shares this origin, and every call runs in the browser (`ssr: false`), so paths stay relative.
  */
 export const api = hc<AppType>('/', {
+  fetch: createTimeoutFetch(),
   init: { credentials: 'include' },
   headers: () => ({ 'accept-language': currentLocale() }),
 })
 
 /** A failure the API reported. `code` is stable for logic; `message` is already translated. */
 export class ApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly status: number,
-  ) {
+  readonly code: string
+  readonly status: number
+
+  constructor(code: string, message: string, status: number) {
     super(message)
+    this.code = code
+    this.status = status
   }
 }
 
