@@ -58,3 +58,21 @@ test('a salary and an irregular invoice bring 5,500,000 in the rest of the month
   const cents = salary.length * 5_000_000 + invoice.length * 500_000
   assert.equal(cents, 5_500_000)
 })
+
+test('20-year anchors keep weekday and month-end clamping across leap years', () => {
+  assert.equal(nextIncomeDate('weekly', '2006-01-06', '2026-10-22'), '2026-10-23')
+  // 2006-01-06 to 2026-10-23 is 1,085 weeks (odd), so the biweekly rhythm lands on Oct 30.
+  assert.equal(nextIncomeDate('biweekly', '2006-01-06', '2026-10-22'), '2026-10-30')
+  assert.equal(nextIncomeDate('monthly', '2006-01-31', '2024-02-29'), '2024-02-29')
+  assert.equal(nextIncomeDate('monthly', '2006-01-31', '2025-02-28'), '2025-02-28')
+  assert.equal(nextIncomeDate('monthly', '2006-01-31', '2026-03-01'), '2026-03-31')
+  assert.equal(nextIncomeDate('monthly', '2024-02-29', '2025-03-01'), '2025-03-29')
+  assert.equal(nextIncomeDate('monthly', '2026-12-15', '2026-10-01'), '2026-12-15')
+  assert.deepEqual(incomeDatesIn('monthly', '2024-01-31', '2024-01-31', '2024-04-30'), [
+    '2024-01-31',
+    '2024-02-29',
+    '2024-03-31',
+    '2024-04-30',
+  ])
+  assert.deepEqual(incomeDatesIn('weekly', '2006-01-06', '2026-12-31', '2026-01-01'), [])
+})

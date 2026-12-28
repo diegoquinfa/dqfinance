@@ -7,16 +7,19 @@ export { setUserTimeZone } from './time-zone.ts'
 const dateFormats = new Map<string, Intl.DateTimeFormat>()
 const dateOptions = { day: 'numeric', month: 'short', year: 'numeric' } as const
 const shortOptions = { day: 'numeric', month: 'short' } as const
+let localTimeZone: string | undefined
 
-function dateFormat(locale: Locale, options: typeof dateOptions | typeof shortOptions = dateOptions) {
-  // A formatter would pin the device timezone at construction; keep the unset fallback live.
-  const timeZone = zone()
-  if (timeZone === undefined) return new Intl.DateTimeFormat(locale, options)
-
-  const key = `${locale}:${timeZone}:${'year' in options}`
+function dateFormat(
+  locale: Locale,
+  options: typeof dateOptions | typeof shortOptions = dateOptions,
+  timeZone = zone(),
+) {
+  // Resolve once: calling Intl.DateTimeFormat().resolvedOptions() on every format is slower than uncached creation.
+  const effectiveZone = timeZone ?? (localTimeZone ??= Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const key = `${locale}:${effectiveZone}:${'year' in options}`
   let format = dateFormats.get(key)
   if (!format) {
-    format = new Intl.DateTimeFormat(locale, { ...options, timeZone })
+    format = new Intl.DateTimeFormat(locale, { ...options, timeZone: effectiveZone })
     dateFormats.set(key, format)
   }
   return format
@@ -49,11 +52,11 @@ export const movementDayToIso = (day: string) => {
 export const formatDate = (iso: string, locale: Locale = currentLocale()) => dateFormat(locale).format(new Date(iso))
 
 export const formatDay = (day: string, locale: Locale = currentLocale()) =>
-  dateFormat(locale).format(new Date(dayToIso(day)))
+  dateFormat(locale, dateOptions, 'UTC').format(new Date(`${day}T12:00:00Z`))
 
 /** "27 dic": for a list that only reaches the next few weeks, where the year says nothing. */
 export const formatShortDay = (day: string, locale: Locale = currentLocale()) =>
-  dateFormat(locale, shortOptions).format(new Date(dayToIso(day)))
+  dateFormat(locale, shortOptions, 'UTC').format(new Date(`${day}T12:00:00Z`))
 
 /** The date part of an ISO datetime, in the user's timezone. */
 export const isoToDay = (iso: string) => dayOf(new Date(iso))

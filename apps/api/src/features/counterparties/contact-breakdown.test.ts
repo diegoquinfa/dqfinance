@@ -68,3 +68,10 @@ test('a system category is translated and a movement without one is left out', (
   assert.equal(result.length, 1)
   assert.equal(result[0]!.name, 'Otros gastos')
 })
+
+test('offsetSecondsAt reuses one formatter per timezone', (t) => {
+  const constructor = t.mock.method(Intl, 'DateTimeFormat')
+  assert.equal(offsetSecondsAt('Europe/London', new Date('2026-07-01T12:00:00Z')), 3600)
+  assert.equal(offsetSecondsAt('Europe/London', new Date('2026-12-01T12:00:00Z')), 0)
+  assert.equal(constructor.mock.callCount(), 1)
+})

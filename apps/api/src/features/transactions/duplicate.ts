@@ -30,27 +30,24 @@ const nextDay = (day: string) => {
 
 /** The instants the calendar days of a batch cover, in the user's timezone. */
 export const dayWindow = (timeZone: string, instants: Date[]) => {
-  const days = instants.map((at) => dayOf(timeZone, at)).sort()
-  const range = dayRangeIn(timeZone, days[0]!, nextDay(days.at(-1)!))
+  let min = dayOf(timeZone, instants[0]!)
+  let max = min
+  for (let i = 1; i < instants.length; i++) {
+    const day = dayOf(timeZone, instants[i]!)
+    if (day < min) min = day
+    if (day > max) max = day
+  }
+  const range = dayRangeIn(timeZone, min, nextDay(max))
   return { start: range.start!, end: range.end! }
 }
 
-/** What two movements say about each other when they share type, amount and day. */
-type Comparison = 'same' | 'different' | 'unknown'
-
-/**
- * Two movements are the same one when a title or a description that both carry matches.
- * They are different ones when both name their movement and the names differ. What is
- * left is unknown: nothing says they are the same, and nothing says they are not.
- */
-const compare = (a: MovementFingerprint, b: MovementFingerprint): Comparison => {
-  const bothTitles = !!a.title && !!b.title
-  const bothDescriptions = !!a.description && !!b.description
-  if (bothTitles && a.title === b.title) return 'same'
-  if (bothDescriptions && a.description === b.description) return 'same'
-  if (bothTitles && a.title !== b.title) return 'different'
-  if (bothDescriptions && a.description !== b.description) return 'different'
-  return 'unknown'
+type Bucket = {
+  titles: Set<string>
+  descriptions: Set<string>
+  count: number
+  withoutTitle: number
+  withoutDescription: number
+  withoutBoth: number
 }
 
 /** What the import does with a row: skipped as already recorded, or only worth a look. */
@@ -67,21 +64,53 @@ export function duplicateFlags(
   timeZone: string,
 ): DuplicateVerdict[] {
   const key = (m: MovementFingerprint) => `${m.type}|${m.amountCents}|${dayOf(timeZone, m.occurredAt)}`
-  const byKey = new Map<string, MovementFingerprint[]>()
-  const remember = (row: MovementFingerprint) => {
-    const bucket = byKey.get(key(row))
-    if (bucket) bucket.push(row)
-    else byKey.set(key(row), [row])
+  const byKey = new Map<string, Bucket>()
+  const remember = (k: string, row: MovementFingerprint) => {
+    let bucket = byKey.get(k)
+    if (!bucket) {
+      bucket = {
+        titles: new Set(),
+        descriptions: new Set(),
+        count: 0,
+        withoutTitle: 0,
+        withoutDescription: 0,
+        withoutBoth: 0,
+      }
+      byKey.set(k, bucket)
+    }
+    if (row.title) bucket.titles.add(row.title)
+    else bucket.withoutTitle++
+    if (row.description) bucket.descriptions.add(row.description)
+    else bucket.withoutDescription++
+    if (!row.title && !row.description) bucket.withoutBoth++
+    bucket.count++
   }
-  existing.forEach(remember)
+  for (const row of existing) remember(key(row), row)
 
   return batch.map((row) => {
-    const bucket = byKey.get(key(row)) ?? []
-    const duplicate = bucket.some((other) => compare(other, row) === 'same')
-    // Nothing says it is the same movement, so it is imported and only shown as a possible one.
-    const possible = !duplicate && bucket.some((other) => compare(other, row) === 'unknown')
+    const k = key(row)
+    const bucket = byKey.get(k)
+    if (!bucket) {
+      remember(k, row)
+      return { duplicate: false, possible: false }
+    }
+    const hasTitle = !!row.title
+    const hasDescription = !!row.description
+    // Same when a title or description that both carry matches.
+    const duplicate =
+      (hasTitle && bucket.titles.has(row.title!)) || (hasDescription && bucket.descriptions.has(row.description!))
+    // When not same, another row is unknown iff it shares neither a title nor a description with this row.
+    const possible =
+      !duplicate &&
+      (hasTitle
+        ? hasDescription
+          ? bucket.withoutBoth > 0
+          : bucket.withoutTitle > 0
+        : hasDescription
+          ? bucket.withoutDescription > 0
+          : bucket.count > 0)
     // A row the import will skip does not become the reason a later identical row is skipped.
-    if (!duplicate) remember(row)
+    if (!duplicate) remember(k, row)
     return { duplicate, possible }
   })
 }

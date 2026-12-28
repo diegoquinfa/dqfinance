@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatDate, formatDay, setUserTimeZone } from './dates.ts'
+import { formatDate, formatDay, formatShortDay, setUserTimeZone } from './dates.ts'
 import { resetTimeZoneForTests } from './time-zone.ts'
 import { dayIn, noonIn } from './zoned-day.ts'
 
@@ -50,5 +50,21 @@ test('date display reuses matching formatters and follows locale and timezone ch
   assert.equal(formatDate(instant, 'en'), 'Oct 21, 2026')
   setUserTimeZone('America/Bogota')
   assert.equal(formatDay('2026-10-20', 'en'), 'Oct 20, 2026')
-  assert.equal(constructor.mock.callCount(), 3)
+  // formatDay reuses a single UTC formatter across all user timezones instead of calling noonIn().
+  setUserTimeZone('Pacific/Kiritimati')
+  assert.equal(formatDay('2026-03-08', 'en'), 'Mar 8, 2026')
+  assert.equal(formatShortDay('2026-12-27', 'es'), '27 dic')
+  assert.equal(constructor.mock.callCount(), 5)
+})
+
+test('formatDay and formatShortDay preserve calendar days across DST transitions and extreme zones', (t) => {
+  t.after(resetTimeZoneForTests)
+  for (const zone of ['America/New_York', 'America/Havana', 'Atlantic/Azores', 'Pacific/Honolulu', 'Pacific/Kiritimati']) {
+    setUserTimeZone(zone)
+    assert.equal(formatDay('2026-03-08', 'en'), 'Mar 8, 2026')
+    assert.equal(formatDay('2026-03-29', 'en'), 'Mar 29, 2026')
+    assert.equal(formatDay('2026-11-01', 'en'), 'Nov 1, 2026')
+    assert.equal(formatDay('2024-02-29', 'en'), 'Feb 29, 2024')
+    assert.equal(formatShortDay('2026-03-08', 'en'), 'Mar 8')
+  }
 })

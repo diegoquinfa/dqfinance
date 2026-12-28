@@ -63,3 +63,24 @@ test('projectDueDates shows an overdue item from before the range once, today', 
   const monthly = { startsOn: '2026-09-05', nextDueOn: '2026-09-05', frequency: 'monthly' as const }
   assert.deepEqual(projectDueDates(monthly, '2026-10-01', '2026-11-01', '2026-10-23'), ['2026-10-23'])
 })
+
+test('projectDueDates jumps past long-overdue cycles with exact clamping and leap days', () => {
+  const monthly = { startsOn: '2006-01-31', nextDueOn: '2006-01-31', frequency: 'monthly' as const }
+  assert.deepEqual(projectDueDates(monthly, '2024-02-01', '2024-04-01', '2024-02-10'), [
+    '2024-02-10',
+    '2024-02-29',
+    '2024-03-31',
+  ])
+  const weekly = { startsOn: '2011-01-07', nextDueOn: '2011-01-07', frequency: 'weekly' as const }
+  assert.deepEqual(projectDueDates(weekly, '2026-10-01', '2026-10-25', '2026-10-10'), [
+    '2026-10-10',
+    '2026-10-16',
+    '2026-10-23',
+  ])
+  // Future month ignores past overdue cycles and lands on the first date in range.
+  const adjusted = { startsOn: '2024-01-15', nextDueOn: '2024-02-20', frequency: 'monthly' as const }
+  assert.deepEqual(projectDueDates(adjusted, '2026-05-01', '2026-07-01', '2026-01-01'), [
+    '2026-05-15',
+    '2026-06-15',
+  ])
+})
