@@ -372,14 +372,29 @@ test('failure messages report hookId and never leak webhook URLs or secret token
     'hook-secret: the endpoint answered 500',
     'hook-secret: the endpoint answered 500',
   ])
-  for (const msg of httpFail.failures) {
+
+  globalThis.fetch = (async () => {
+    throw new Error('connect ECONNREFUSED https://hooks.example.com/secret?token=topsecret')
+  }) as typeof fetch
+  const transportFail = await checkDueBills(createDb(d1), USER)
+  assert.deepEqual(transportFail.failures, ['hook-secret: request failed', 'hook-secret: request failed'])
+
+  globalThis.fetch = (async () => {
+    throw new DOMException('timed out https://hooks.example.com/secret?token=topsecret', 'TimeoutError')
+  }) as typeof fetch
+  const timeoutFail = await checkDueBills(createDb(d1), USER)
+  assert.deepEqual(timeoutFail.failures, ['hook-secret: timed out', 'hook-secret: timed out'])
+
+  for (const msg of [...httpFail.failures, ...transportFail.failures, ...timeoutFail.failures]) {
     assert.equal(msg.includes('tok_secret_path'), false)
     assert.equal(msg.includes('super_secret_999'), false)
+    assert.equal(msg.includes('topsecret'), false)
     assert.equal(msg.includes('hooks.example.com'), false)
+    assert.equal(msg.includes('https://'), false)
   }
 })
 
-test('checkDueBills respects the per-run subrequest budget and only attempts complete bills', async () => {
+test('checkDueBills respects the per-run subrequest budget, only attempts complete bills, and rotates across UTC days', async () => {
   pinClock()
   const { sqlite, d1 } = openTestDb()
   seedUser(sqlite, USER)
@@ -390,16 +405,32 @@ test('checkDueBills respects the per-run subrequest budget and only attempts com
   addBill(sqlite, 'bill-3', USER, '2026-10-17')
   const calls = stubFetch(() => 204)
 
-  // Budget 5 with 2 hooks fits 2 complete bills (4 calls), leaving bill-3 untouched for next run.
+  // Budget 5 with 2 hooks fits 2 complete bills (4 calls), leaving 1 bill untouched for next run.
   const first = await checkDueBills(createDb(d1), USER, undefined, 5)
   assert.deepEqual(first, { bills: 2, delivered: 4, failures: [] })
   assert.equal(calls.length, 4)
-  assert.equal(notifiedOn(sqlite, 'bill-1'), '2026-10-15')
-  assert.equal(notifiedOn(sqlite, 'bill-2'), '2026-10-16')
-  assert.equal(notifiedOn(sqlite, 'bill-3'), null)
+  const notifiedAfterFirst = ['bill-1', 'bill-2', 'bill-3'].filter((id) => notifiedOn(sqlite, id) !== null)
+  assert.equal(notifiedAfterFirst.length, 2)
 
   calls.length = 0
   const second = await checkDueBills(createDb(d1), USER, undefined, 5)
   assert.deepEqual(second, { bills: 1, delivered: 2, failures: [] })
-  assert.equal(notifiedOn(sqlite, 'bill-3'), '2026-10-17')
+  assert.deepEqual(
+    ['bill-1', 'bill-2', 'bill-3'].map((id) => notifiedOn(sqlite, id)),
+    ['2026-10-15', '2026-10-16', '2026-10-17'],
+  )
+
+  // With one hook persistently returning 500, consecutive UTC days rotate so every bill is reached.
+  sqlite.prepare('UPDATE recurring_expense SET notified_on = NULL').run()
+  const attempted = new Set<string>()
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    attempted.add(String((init?.headers as Record<string, string>)['X-DQFinance-Delivery']).split(':')[0]!)
+    return new Response(null, { status: String(input) === HOOK_B ? 500 : 204 })
+  }) as typeof fetch
+  await checkDueBills(createDb(d1), USER, undefined, 5)
+  assert.equal(attempted.size, 2)
+  mock.timers.reset()
+  mock.timers.enable({ apis: ['Date'], now: new Date(Date.parse(PINNED) + 86_400_000) })
+  await checkDueBills(createDb(d1), USER, undefined, 5)
+  assert.deepEqual(attempted, new Set(['bill-1', 'bill-2', 'bill-3']))
 })

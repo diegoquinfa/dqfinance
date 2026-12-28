@@ -177,45 +177,58 @@ function seedScheduledUser(
   }
 }
 
+const deliveryId = (init?: RequestInit) => String((init?.headers as Record<string, string>)['X-DQFinance-Delivery'])
+const notifiedOn = (sqlite: ReturnType<typeof openTestDb>['sqlite'], id: string) =>
+  (sqlite.prepare(`SELECT notified_on AS n FROM recurring_expense WHERE id = ?`).get(id) as { n: string | null }).n
+const unannouncedCount = (sqlite: ReturnType<typeof openTestDb>['sqlite']) =>
+  (sqlite.prepare(`SELECT count(*) AS n FROM recurring_expense WHERE notified_on IS NULL`).get() as { n: number }).n
+
+/** Runs `fn` with a mocked `globalThis.fetch`, always restoring the original. */
+async function withFetch<T>(stub: typeof fetch, fn: () => Promise<T>): Promise<T> {
+  const original = globalThis.fetch
+  globalThis.fetch = stub
+  try {
+    return await fn()
+  } finally {
+    globalThis.fetch = original
+  }
+}
+
 test('cron batches all eligible users in one run, skips idle guest deletes, and excludes guests', async () => {
   const { sqlite, d1 } = openTestDb()
   const now = Date.parse('2026-11-29T13:17:00Z')
   mock.timers.enable({ apis: ['Date'], now })
-  const originalFetch = globalThis.fetch
   const deliveredTo: string[] = []
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    deliveredTo.push((init?.headers as Record<string, string>)['X-DQFinance-Delivery']!)
-    return new Response(null, { status: 204 })
-  }) as typeof fetch
   try {
-    const due = shiftDay(todayIn(TIMEZONE, new Date(now)), 1)
-    const users = Array.from({ length: 12 }, (_, i) => `user-${i}`)
-    for (const [i, id] of [...users, 'guest'].entries()) {
-      seedScheduledUser(sqlite, id, {
-        nowMs: now,
-        isAnonymous: i === users.length ? 1 : i === 0 ? null : 0,
-        hooks: ['https://receiver.example.com'],
-        bills: [{ id: `bill-${id}`, dueOn: due }],
-      })
-    }
+    await withFetch(
+      (async (_in, init) => {
+        deliveredTo.push(deliveryId(init))
+        return new Response(null, { status: 204 })
+      }) as typeof fetch,
+      async () => {
+        const due = shiftDay(todayIn(TIMEZONE, new Date(now)), 1)
+        const users = Array.from({ length: 12 }, (_, i) => `user-${i}`)
+        for (const [i, id] of [...users, 'guest'].entries()) {
+          seedScheduledUser(sqlite, id, {
+            nowMs: now,
+            isAnonymous: i === users.length ? 1 : i === 0 ? null : 0,
+            hooks: ['https://receiver.example.com'],
+            bills: [{ id: `bill-${id}`, dueOn: due }],
+          })
+        }
 
-    const queries = mock.method(d1, 'prepare')
-    await runScheduled(createDb(d1), new Date(now))
+        const queries = mock.method(d1, 'prepare')
+        await runScheduled(createDb(d1), new Date(now))
 
-    const sqlCalls = queries.mock.calls.map(({ arguments: [q] }) => q)
-    const deletes = sqlCalls.filter((q) => /^\s*delete\b/i.test(q))
-    const selects = sqlCalls.filter((q) => /^\s*select\b/i.test(q))
-    const updates = sqlCalls.filter((q) => /^\s*update\b/i.test(q))
-    assert.equal(deletes.length, 0, 'idle day with 0 abandoned guests skips the 22-delete batch')
-    assert.equal(selects.length, 3, 'guest guard + eligible hooks + due bills')
-    assert.equal(updates.length, 1, 'single batched notified_on update across all users')
-    assert.deepEqual(new Set(deliveredTo), new Set(users.map((id) => `bill-${id}:${due}`)))
-    const guestNotified = (
-      sqlite.prepare(`SELECT notified_on AS n FROM recurring_expense WHERE id = 'bill-guest'`).get() as { n: string | null }
-    ).n
-    assert.equal(guestNotified, null)
+        const sqlCalls = queries.mock.calls.map(({ arguments: [q] }) => q)
+        assert.equal(sqlCalls.filter((q) => /^\s*delete\b/i.test(q)).length, 0, 'idle day skips 22-delete batch')
+        assert.equal(sqlCalls.filter((q) => /^\s*select\b/i.test(q)).length, 3, 'guest guard + hooks + bills')
+        assert.equal(sqlCalls.filter((q) => /^\s*update\b/i.test(q)).length, 1, 'single batched notified_on update')
+        assert.deepEqual(new Set(deliveredTo), new Set(users.map((id) => `bill-${id}:${due}`)))
+        assert.equal(notifiedOn(sqlite, 'bill-guest'), null)
+      },
+    )
   } finally {
-    globalThis.fetch = originalFetch
     mock.timers.reset()
   }
 })
@@ -232,25 +245,20 @@ test('batched cron keeps partial-failure notifiedOn safety, honors per-user lead
   add('later-user', TIMEZONE, 1, ['https://ok-1.example.com'], shiftDay(today, 3))
   add('bad-tz-user', 'Not/A_Timezone', 3, ['https://ok-1.example.com'], shiftDay(today, 1))
 
-  const originalFetch = globalThis.fetch
   const calls: string[] = []
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
-    calls.push(`${(init?.headers as Record<string, string>)['X-DQFinance-Delivery']}->${url}`)
-    return new Response(null, { status: url.includes('fail') ? 500 : 204 })
-  }) as typeof fetch
-  try {
-    await runScheduled(createDb(d1), now)
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  await withFetch(
+    (async (input, init) => {
+      const url = String(input)
+      calls.push(`${deliveryId(init)}->${url}`)
+      return new Response(null, { status: url.includes('fail') ? 500 : 204 })
+    }) as typeof fetch,
+    () => runScheduled(createDb(d1), now),
+  )
 
-  const notified = (id: string) =>
-    (sqlite.prepare(`SELECT notified_on AS n FROM recurring_expense WHERE id = ?`).get(`bill-${id}`) as { n: string | null }).n
-  assert.equal(notified('ok-user'), shiftDay(today, 2))
-  assert.equal(notified('partial-user'), null)
-  assert.equal(notified('later-user'), null)
-  assert.equal(notified('bad-tz-user'), null)
+  assert.equal(notifiedOn(sqlite, 'bill-ok-user'), shiftDay(today, 2))
+  assert.equal(notifiedOn(sqlite, 'bill-partial-user'), null)
+  assert.equal(notifiedOn(sqlite, 'bill-later-user'), null)
+  assert.equal(notifiedOn(sqlite, 'bill-bad-tz-user'), null)
   assert.equal(calls.some((c) => c.startsWith('bill-later-user:')), false)
   assert.equal(calls.some((c) => c.startsWith('bill-bad-tz-user:')), false)
 })
@@ -273,106 +281,123 @@ test('cron enforces subrequest budget with complete bills and fair round-robin r
     })
   }
 
-  const originalFetch = globalThis.fetch
   const callsByBill = new Map<string, number>()
   let totalCalls = 0
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    totalCalls++
-    const deliveryId = (init?.headers as Record<string, string>)['X-DQFinance-Delivery']!
-    const billId = deliveryId.split(':')[0]!
-    callsByBill.set(billId, (callsByBill.get(billId) ?? 0) + 1)
-    return new Response(null, { status: 204 })
-  }) as typeof fetch
-
-  try {
-    await runScheduled(createDb(d1), now, 10)
-
-    assert.ok(totalCalls <= 10, `expected <= 10 fetch calls, got ${totalCalls}`)
-    // Every attempted bill received ALL of its user's hooks (zero partial deliveries).
-    const usersServed = new Set<string>()
-    for (const [billId, count] of callsByBill) {
-      const userId = billId.replace(/^bill-/, '').replace(/-\d+$/, '')
-      assert.equal(count, hookCounts[userId], `${billId} must receive all ${hookCounts[userId]} hooks`)
-      usersServed.add(userId)
-      const notified = (
-        sqlite.prepare(`SELECT notified_on AS n FROM recurring_expense WHERE id = ?`).get(billId) as { n: string | null }
-      ).n
-      assert.equal(notified, due)
-    }
-    // Fair round-robin: every user gets a turn in pass 1 (2 + 2 + 3 = 7 <= 10).
-    assert.deepEqual(usersServed, new Set(['user-a', 'user-b', 'user-c']))
-
-    // Remaining unannounced bills stay NULL and are picked up by subsequent runs.
-    let runs = 1
-    while (runs < 5) {
-      const left = (
-        sqlite.prepare(`SELECT count(*) AS n FROM recurring_expense WHERE notified_on IS NULL`).get() as { n: number }
-      ).n
-      if (left === 0) break
-      totalCalls = 0
+  await withFetch(
+    (async (_in, init) => {
+      totalCalls++
+      const billId = deliveryId(init).split(':')[0]!
+      callsByBill.set(billId, (callsByBill.get(billId) ?? 0) + 1)
+      return new Response(null, { status: 204 })
+    }) as typeof fetch,
+    async () => {
       await runScheduled(createDb(d1), now, 10)
-      assert.ok(totalCalls <= 10)
-      runs++
-    }
-    const unannounced = (
-      sqlite.prepare(`SELECT count(*) AS n FROM recurring_expense WHERE notified_on IS NULL`).get() as { n: number }
-    ).n
-    assert.equal(unannounced, 0, 'subsequent runs drain all remaining bills')
+      assert.ok(totalCalls <= 10, `expected <= 10 fetch calls, got ${totalCalls}`)
+      const usersServed = new Set<string>()
+      for (const [billId, count] of callsByBill) {
+        const userId = billId.replace(/^bill-/, '').replace(/-\d+$/, '')
+        assert.equal(count, hookCounts[userId], `${billId} must receive all ${hookCounts[userId]} hooks`)
+        usersServed.add(userId)
+        assert.equal(notifiedOn(sqlite, billId), due)
+      }
+      assert.deepEqual(usersServed, new Set(['user-a', 'user-b', 'user-c']))
 
-    // Day-of-year rotation: consecutive UTC days start with a different user under budget=3.
-    const firstUserOn = async (date: Date) => {
-      sqlite.prepare(`UPDATE recurring_expense SET notified_on = NULL`).run()
-      const seen: string[] = []
-      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-        seen.push((init?.headers as Record<string, string>)['X-DQFinance-Delivery']!)
-        return new Response(null, { status: 204 })
-      }) as typeof fetch
-      await runScheduled(createDb(d1), date, 3)
-      return seen[0]!.replace(/^bill-/, '').replace(/-\d+:.*$/, '')
-    }
-    const day1First = await firstUserOn(now)
-    const day2First = await firstUserOn(new Date(now.getTime() + DAY_MS))
-    assert.notEqual(day1First, day2First, 'starting user rotates across UTC days')
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+      for (let runs = 1; runs < 5 && unannouncedCount(sqlite) > 0; runs++) {
+        totalCalls = 0
+        await runScheduled(createDb(d1), now, 10)
+        assert.ok(totalCalls <= 10)
+      }
+      assert.equal(unannouncedCount(sqlite), 0, 'subsequent runs drain all remaining bills')
+
+      const firstUserOn = async (date: Date) => {
+        sqlite.prepare(`UPDATE recurring_expense SET notified_on = NULL`).run()
+        const seen: string[] = []
+        await withFetch(
+          (async (_in, init) => {
+            seen.push(deliveryId(init))
+            return new Response(null, { status: 204 })
+          }) as typeof fetch,
+          () => runScheduled(createDb(d1), date, 3),
+        )
+        return seen[0]!.replace(/^bill-/, '').replace(/-\d+:.*$/, '')
+      }
+      assert.notEqual(await firstUserOn(now), await firstUserOn(new Date(now.getTime() + DAY_MS)))
+    },
+  )
 })
 
 test('cron failure logs record hookId and never expose full webhook URLs or tokens', async () => {
   const { sqlite, d1 } = openTestDb()
-  seedCardUser(sqlite)
   const now = new Date('2026-11-29T13:17:00Z')
   const due = shiftDay(todayIn(TIMEZONE, now), 1)
-  const secretUrl = 'https://receiver.example.com/hooks/secret-token-xyz?auth=top-secret-42'
-  sqlite.prepare(`UPDATE user_settings SET reminder_lead_days = 3`).run()
-  sqlite
-    .prepare(`INSERT INTO webhook (id, user_id, url, secret, active, created_at) VALUES ('hook-secret-1', ?, ?, 'shhh', 1, 1)`)
-    .run(USER_ID, secretUrl)
-  sqlite
-    .prepare(
-      `INSERT INTO recurring_expense (id, user_id, name, amount_cents, currency, card_id, category_id, frequency, starts_on, next_due_on, active, created_at) VALUES ('bill-1', ?, 'Gym', 5000000, 'COP', 'card-1', 'category-1', 'monthly', ?, ?, 1, 1)`,
-    )
-    .run(USER_ID, due, due)
-
-  const originalFetch = globalThis.fetch
-  const logged: string[] = []
-  const errorMock = mock.method(console, 'error', (...args: unknown[]) => {
-    logged.push(args.map(String).join(' '))
+  seedScheduledUser(sqlite, USER_ID, {
+    nowMs: now.getTime(),
+    hooks: ['https://receiver.example.com/hooks/secret-token-xyz?auth=top-secret-42'],
+    bills: [{ id: 'bill-1', dueOn: due }],
   })
-  globalThis.fetch = (async () => new Response(null, { status: 500 })) as typeof fetch
+
+  const logged: string[] = []
+  const errorMock = mock.method(console, 'error', (...args: unknown[]) => logged.push(args.map(String).join(' ')))
   try {
-    await runScheduled(createDb(d1), now)
+    await withFetch((async () => new Response(null, { status: 500 })) as typeof fetch, () =>
+      runScheduled(createDb(d1), now),
+    )
+    await withFetch(
+      (async () => {
+        throw new Error('connect ECONNREFUSED https://hooks.example.com/secret?token=topsecret')
+      }) as typeof fetch,
+      () => runScheduled(createDb(d1), now),
+    )
   } finally {
-    globalThis.fetch = originalFetch
     errorMock.mock.restore()
   }
 
-  assert.equal(logged.length, 1)
-  const entry = JSON.parse(logged[0]!) as { event: string; userId: string; error: string[] }
-  assert.equal(entry.event, 'scheduled.bill_check_failed')
-  assert.equal(entry.userId, USER_ID)
-  assert.deepEqual(entry.error, ['hook-secret-1: the endpoint answered 500'])
-  assert.equal(logged[0]!.includes('secret-token-xyz'), false)
-  assert.equal(logged[0]!.includes('top-secret-42'), false)
-  assert.equal(logged[0]!.includes('receiver.example.com'), false)
+  assert.equal(logged.length, 2)
+  const [httpEntry, netEntry] = logged.map((l) => JSON.parse(l) as { event: string; userId: string; error: string[] })
+  assert.equal(httpEntry!.event, 'scheduled.bill_check_failed')
+  assert.equal(httpEntry!.userId, USER_ID)
+  assert.deepEqual(httpEntry!.error, [`hook-${USER_ID}-0: the endpoint answered 500`])
+  assert.deepEqual(netEntry!.error, [`hook-${USER_ID}-0: request failed`])
+  for (const line of logged) {
+    for (const secret of ['secret-token-xyz', 'top-secret-42', 'topsecret', 'receiver.example.com', 'hooks.example.com', 'https://']) {
+      assert.equal(line.includes(secret), false, `log must not expose ${secret}`)
+    }
+  }
+})
+
+test('persistent hook 500 rotates starting bill across UTC days so later bills are not starved', async () => {
+  const { sqlite, d1 } = openTestDb()
+  const day1 = new Date('2026-11-28T13:00:00Z') // UTC day 20785 (20785 % 5 === 0)
+  const due = shiftDay(todayIn(TIMEZONE, day1), 1)
+  seedScheduledUser(sqlite, 'user-backlog', {
+    nowMs: day1.getTime(),
+    hooks: Array.from({ length: 10 }, (_, i) => `https://hook-${i}.example.com/notify`),
+    bills: Array.from({ length: 5 }, (_, i) => ({ id: `bill-${i + 1}`, dueOn: due })),
+  })
+
+  const okByBill = new Map<string, number>()
+  const attemptedDay1 = new Set<string>()
+  let dayCalls = 0
+  let onDay1 = true
+  await withFetch(
+    (async (input, init) => {
+      dayCalls++
+      const billId = deliveryId(init).split(':')[0]!
+      if (onDay1) attemptedDay1.add(billId)
+      if (String(input).includes('hook-0.')) return new Response(null, { status: 500 })
+      okByBill.set(billId, (okByBill.get(billId) ?? 0) + 1)
+      return new Response(null, { status: 204 })
+    }) as typeof fetch,
+    async () => {
+      await runScheduled(createDb(d1), day1, 40)
+      assert.equal(dayCalls, 40)
+      assert.equal(attemptedDay1.has('bill-5'), false)
+
+      onDay1 = false
+      dayCalls = 0
+      await runScheduled(createDb(d1), new Date(day1.getTime() + DAY_MS), 40)
+      assert.equal(dayCalls, 40)
+      assert.equal(okByBill.get('bill-5'), 9, 'bill-5 delivered to all 9 healthy hooks on day 2')
+    },
+  )
 })

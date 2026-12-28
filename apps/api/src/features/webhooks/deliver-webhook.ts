@@ -50,10 +50,12 @@ export async function deliverWebhook(
       ? { delivered: true, status: response.status }
       : { delivered: false, status: response.status, error: `the endpoint answered ${response.status}` }
   } catch (error) {
+    // Map transport errors to fixed strings so raw messages (which often embed the URL) never leak.
+    const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : ''
     return {
       delivered: false,
       status: 0,
-      error: error instanceof Error ? error.message : 'the call failed',
+      error: name === 'TimeoutError' || name === 'AbortError' ? 'timed out' : 'request failed',
     }
   }
 }

@@ -14,6 +14,7 @@ import { webhook } from './webhook.schema'
 const WEBHOOK_CONCURRENCY = 6
 /** Leaves headroom under Cloudflare Workers' 50-subrequest per-invocation cap. */
 export const MAX_WEBHOOK_SUBREQUESTS = 40
+const DAY_MS = 86_400_000
 
 export type DueCheck = {
   /**
@@ -47,9 +48,10 @@ type DeliveryJob = {
  *
  * Checks active webhooks before reading settings or bills so users with no active hooks spend
  * zero extra queries on page load; `bills` therefore reports `0` when no active webhooks exist.
- * At most `maxSubrequests` webhook calls are scheduled per run (complete bills only, earliest
- * due first). Marks `notifiedOn = nextDueOn` only after every active hook received the delivery;
- * with no active hooks, or if any hook fails, `notifiedOn` stays open.
+ * At most `maxSubrequests` webhook calls are scheduled per run (complete bills only, rotated by
+ * UTC day when the backlog exceeds the budget so stuck bills cannot starve later ones). Marks
+ * `notifiedOn = nextDueOn` only after every active hook received the delivery; with no active
+ * hooks, or if any hook fails, `notifiedOn` stays open.
  */
 export async function checkDueBills(
   db: Db,
@@ -89,8 +91,14 @@ export async function checkDueBills(
   bills.sort((a, b) =>
     a.nextDueOn < b.nextDueOn ? -1 : a.nextDueOn > b.nextDueOn ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   )
-  const selected = bills.slice(0, Math.max(0, Math.floor(maxSubrequests / hooks.length)))
-  if (selected.length === 0) return { bills: 0, delivered: 0, failures: [] }
+  const maxBills = Math.max(0, Math.floor(maxSubrequests / hooks.length))
+  if (maxBills === 0) return { bills: 0, delivered: 0, failures: [] }
+  const day = Math.floor(Date.now() / DAY_MS)
+  const start = bills.length > maxBills ? ((day % bills.length) + bills.length) % bills.length : 0
+  const selected =
+    start === 0
+      ? bills.slice(0, maxBills)
+      : [...bills.slice(start), ...bills.slice(0, start)].slice(0, maxBills)
 
   const { delivered, failures, announced } = await deliverBillWebhooks(
     selected.map((bill) => ({ userId, bill, hooks })),
@@ -150,19 +158,15 @@ export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promis
     let result: Awaited<ReturnType<typeof deliverWebhook>>
     try {
       result = await deliverWebhook(job.hook, 'bill.due', job.payload, job.deliveryId)
-    } catch (error) {
-      result = {
-        delivered: false,
-        status: 0,
-        error: error instanceof Error ? error.message : 'the call failed',
-      }
+    } catch {
+      result = { delivered: false, status: 0, error: 'request failed' }
     }
     if (result.delivered) {
       delivered++
       receivedByTarget.set(job.target, (receivedByTarget.get(job.target) ?? 0) + 1)
       return undefined
     }
-    const reason = result.error ?? 'the call failed'
+    const reason = result.error ?? 'request failed'
     recordFailure(job.target.userId, job.hook.id, reason)
     // Only transport/timeout/invalid-URL failures trip the breaker; HTTP 5xx may be per-bill.
     return result.status === 0 ? reason : undefined

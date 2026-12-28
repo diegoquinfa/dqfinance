@@ -21,6 +21,8 @@ import { guestCutoff } from './guest-retention'
 export const MAX_SCHEDULED_SUBREQUESTS = MAX_WEBHOOK_SUBREQUESTS
 
 const DAY_MS = 86_400_000
+const mod = (n: number, len: number) => ((n % len) + len) % len
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
 
 /**
  * The daily run (the cron in wrangler.jsonc). It deletes the guests past their retention (skipping
@@ -148,7 +150,8 @@ async function checkAllDueBills(db: Db, now: Date, maxSubrequests: number) {
 
 /**
  * Selects complete bills (all hooks for a bill must fit in the remaining budget) in fair
- * round-robin across users, rotated by UTC day so a heavy user cannot starve others. Unselected
+ * round-robin across users, rotating both the starting user and each user's starting bill by UTC
+ * day so neither heavy users nor persistently failing bills can starve later entries. Unselected
  * bills stay unannounced and are picked up on the next run.
  */
 function selectFairTargets(
@@ -159,8 +162,16 @@ function selectFairTargets(
 ): BillDeliveryTarget[] {
   const userIds = [...billsByUser.keys()].sort()
   if (userIds.length === 0 || budget <= 0) return []
-  const dayOffset = ((Math.floor(now.getTime() / DAY_MS) % userIds.length) + userIds.length) % userIds.length
+  const day = Math.floor(now.getTime() / DAY_MS)
+  const dayOffset = mod(day, userIds.length)
   const orderedUsers = [...userIds.slice(dayOffset), ...userIds.slice(0, dayOffset)]
+  const billStarts = new Map<string, number>()
+  for (const userId of orderedUsers) {
+    const len = billsByUser.get(userId)!.length
+    // Advance every day when coprime with user count, or per user-rotation cycle otherwise to avoid resonance.
+    const step = gcd(userIds.length, len) === 1 ? day : Math.floor(day / userIds.length)
+    billStarts.set(userId, mod(step, len))
+  }
 
   const targets: BillDeliveryTarget[] = []
   const cursors = new Map<string, number>()
@@ -170,12 +181,13 @@ function selectFairTargets(
     progressed = false
     for (const userId of orderedUsers) {
       const bills = billsByUser.get(userId)!
-      const index = cursors.get(userId) ?? 0
-      if (index >= bills.length) continue
+      const count = cursors.get(userId) ?? 0
+      if (count >= bills.length) continue
       const hooks = byUser.get(userId)!.hooks
       if (hooks.length === 0 || hooks.length > remaining) continue
-      targets.push({ userId, bill: bills[index]!, hooks })
-      cursors.set(userId, index + 1)
+      const bill = bills[(billStarts.get(userId)! + count) % bills.length]!
+      targets.push({ userId, bill, hooks })
+      cursors.set(userId, count + 1)
       remaining -= hooks.length
       progressed = true
     }
