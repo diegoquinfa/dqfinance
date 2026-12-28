@@ -213,17 +213,19 @@ test('a bill is not marked while one of two hooks failed, and the retry calls bo
   assert.equal(notifiedOn(sqlite, 'bill-1'), '2026-10-17')
 })
 
-test('with no active hook the bill stays open, so a hook added later receives it', async () => {
+test('with no active hook the bill stays open and settings/bills are not queried', async () => {
   pinClock()
   const { sqlite, d1 } = openTestDb()
   seedUser(sqlite, USER)
   addHook(sqlite, 'hook-a', USER, HOOK_A, 0)
   addBill(sqlite, 'bill-1', USER, '2026-10-17')
   const calls = stubFetch(() => 200)
+  const queries = mock.method(d1, 'prepare')
 
-  assert.deepEqual(await checkDueBills(createDb(d1), USER), { bills: 1, delivered: 0, failures: [] })
+  assert.deepEqual(await checkDueBills(createDb(d1), USER), { bills: 0, delivered: 0, failures: [] })
   assert.equal(calls.length, 0)
   assert.equal(notifiedOn(sqlite, 'bill-1'), null)
+  assert.equal(queries.mock.calls.length, 2, 'only guest check and active webhook lookup run')
 
   sqlite.prepare('UPDATE webhook SET active = 1').run()
   assert.deepEqual(await checkDueBills(createDb(d1), USER), { bills: 1, delivered: 1, failures: [] })
@@ -279,4 +281,58 @@ test('with no reminder, or a reminder of zero days, no hook is called', async ()
   }
   assert.equal(calls.length, 0)
   assert.equal(notifiedOn(sqlite, 'bill-1'), null)
+})
+
+test('a network/timeout failure trips the per-hook circuit breaker while healthy hooks keep delivering', async () => {
+  pinClock()
+  const { sqlite, d1 } = openTestDb()
+  seedUser(sqlite, USER)
+  addHook(sqlite, 'hook-dead', USER, HOOK_A)
+  addHook(sqlite, 'hook-ok', USER, HOOK_B)
+  for (let i = 1; i <= 5; i++) addBill(sqlite, `bill-${i}`, USER, '2026-10-17')
+
+  let deadCalls = 0
+  let okCalls = 0
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === HOOK_A) {
+      deadCalls++
+      await new Promise((r) => setTimeout(r, 20))
+      throw new DOMException('timed out', 'TimeoutError')
+    }
+    okCalls++
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+
+  const result = await checkDueBills(createDb(d1), USER)
+  assert.equal(deadCalls, 1, 'dead hook is probed once per run')
+  assert.equal(okCalls, 5, 'healthy hook still receives every bill')
+  assert.equal(result.bills, 5)
+  assert.equal(result.delivered, 5)
+  assert.equal(result.failures.length, 5)
+  for (let i = 1; i <= 5; i++) assert.equal(notifiedOn(sqlite, `bill-${i}`), null)
+})
+
+test('healthy hooks deliver concurrently within the 6-connection cap', async () => {
+  pinClock()
+  const { sqlite, d1 } = openTestDb()
+  seedUser(sqlite, USER)
+  addHook(sqlite, 'hook-a', USER, HOOK_A)
+  addHook(sqlite, 'hook-b', USER, HOOK_B)
+  for (let i = 1; i <= 5; i++) addBill(sqlite, `bill-${i}`, USER, '2026-10-17')
+
+  let inFlight = 0
+  let maxInFlight = 0
+  globalThis.fetch = (async () => {
+    inFlight++
+    if (inFlight > maxInFlight) maxInFlight = inFlight
+    await new Promise((r) => setTimeout(r, 20))
+    inFlight--
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+
+  const result = await checkDueBills(createDb(d1), USER)
+  assert.equal(result.delivered, 10)
+  assert.ok(maxInFlight > 1, `expected concurrent delivery, got maxInFlight=${maxInFlight}`)
+  assert.ok(maxInFlight <= 6, `expected concurrency capped at 6, got maxInFlight=${maxInFlight}`)
 })

@@ -10,6 +10,9 @@ import { billDeliveryId, deliverWebhook } from './deliver-webhook'
 import { refuseGuest } from './webhooks'
 import { webhook } from './webhook.schema'
 
+/** Matches Workers' 6 simultaneous outgoing connections per isolate. */
+const WEBHOOK_CONCURRENCY = 6
+
 export type DueCheck = {
   /** The bills that fell inside the lead time and had not been announced. */
   bills: number
@@ -19,17 +22,26 @@ export type DueCheck = {
   failures: string[]
 }
 
+export type BillDeliveryTarget = {
+  userId: string
+  bill: typeof recurringExpense.$inferSelect
+  hooks: Pick<typeof webhook.$inferSelect, 'id' | 'url' | 'secret'>[]
+}
+
+type DeliveryJob = {
+  target: BillDeliveryTarget
+  hook: BillDeliveryTarget['hooks'][number]
+  payload: unknown
+  deliveryId: string
+}
+
 /**
  * Single orchestration boundary for due-bill webhook announcements, called from cron
  * (`runScheduled`), `POST /api/webhooks/check`, and the web shell on load.
  *
- * Idempotency contract ("announce once per due date"):
- * - Announces bills due inside the user's lead time (and overdue ones) whose `notifiedOn` is still
- *   null or earlier than `nextDueOn`.
- * - Marks `notifiedOn = nextDueOn` only after every active hook received the delivery, so repeated
- *   calls from any entry point are safe no-ops for already-announced due dates.
- * - With no active hooks, or if any hook fails, `notifiedOn` is left unchanged so the next call
- *   retries; `billDeliveryId(bill.id, bill.nextDueOn)` stays stable for receiver-side dedup.
+ * Checks active webhooks before reading settings or bills so users with no active hooks spend
+ * zero extra queries on page load. Marks `notifiedOn = nextDueOn` only after every active hook
+ * received the delivery; with no active hooks, or if any hook fails, `notifiedOn` stays open.
  */
 export async function checkDueBills(
   db: Db,
@@ -38,6 +50,12 @@ export async function checkDueBills(
 ): Promise<DueCheck> {
   // Cron already joined the user and loaded settings; HTTP callers still check both here.
   if (!cronSettings) await refuseGuest(db, userId)
+  const hooks = await db
+    .select({ id: webhook.id, url: webhook.url, secret: webhook.secret })
+    .from(webhook)
+    .where(and(eq(webhook.userId, userId), eq(webhook.active, true)))
+  if (hooks.length === 0) return { bills: 0, delivered: 0, failures: [] }
+
   const settings = cronSettings ?? (await requireSettings(db, userId))
   const leadDays = settings.reminderLeadDays
   if (leadDays === null || leadDays <= 0) return { bills: 0, delivered: 0, failures: [] }
@@ -60,14 +78,32 @@ export async function checkDueBills(
     )
   if (bills.length === 0) return { bills: 0, delivered: 0, failures: [] }
 
-  const hooks = await db.select().from(webhook).where(and(eq(webhook.userId, userId), eq(webhook.active, true)))
-  let delivered = 0
-  const failures: string[] = []
-  const announced: [id: string, dueOn: string][] = []
-  for (const bill of bills) {
+  const { delivered, failures, announced } = await deliverBillWebhooks(
+    bills.map((bill) => ({ userId, bill, hooks })),
+  )
+  await markBillsAnnounced(db, announced)
+  return { bills: bills.length, delivered, failures }
+}
+
+/**
+ * Delivers `bill.due` calls with bounded concurrency and a per-hook circuit breaker: the first
+ * call to each hook probes it, and a network/timeout failure (`status === 0`) fails its remaining
+ * bills in this run immediately without repeating the wait.
+ */
+export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promise<{
+  delivered: number
+  failures: string[]
+  userFailures: Map<string, string[]>
+  announced: [id: string, dueOn: string, userId: string][]
+}> {
+  const occurredAt = new Date().toISOString()
+  const jobs: DeliveryJob[] = []
+  for (const target of targets) {
+    if (target.hooks.length === 0) continue
+    const { bill } = target
     const payload = {
       event: 'bill.due',
-      occurredAt: new Date().toISOString(),
+      occurredAt,
       bill: {
         id: bill.id,
         name: bill.name,
@@ -76,26 +112,129 @@ export async function checkDueBills(
         dueOn: bill.nextDueOn,
       },
     }
-    let received = 0
-    for (const hook of hooks) {
-      const result = await deliverWebhook(hook, 'bill.due', payload, billDeliveryId(bill.id, bill.nextDueOn))
-      if (result.delivered) {
-        delivered++
-        received++
-      } else failures.push(`${hook.url}: ${result.error ?? 'the call failed'}`)
+    const deliveryId = billDeliveryId(bill.id, bill.nextDueOn)
+    for (const hook of target.hooks) jobs.push({ target, hook, payload, deliveryId })
+  }
+
+  let delivered = 0
+  const failures: string[] = []
+  const userFailures = new Map<string, string[]>()
+  const receivedByTarget = new Map<BillDeliveryTarget, number>()
+  const recordFailure = (userId: string, message: string) => {
+    failures.push(message)
+    let list = userFailures.get(userId)
+    if (!list) {
+      list = []
+      userFailures.set(userId, list)
     }
-    // Only a bill every active hook received is announced: with no hook, or with any call failed,
-    // the due date stays open and the next check calls every hook again.
-    if (isAnnounced(received, hooks.length)) announced.push([bill.id, bill.nextDueOn])
+    list.push(message)
   }
-  if (announced.length > 0) {
-    // One statement and one JSON bind, regardless of how many bills were delivered.
-    await db.run(sql`
-      update ${recurringExpense}
-      set ${sql.identifier(recurringExpense.notifiedOn.name)} = delivered.value ->> 1
-      from json_each(${JSON.stringify(announced)}) as delivered
-      where ${recurringExpense.id} = (delivered.value ->> 0) and ${recurringExpense.userId} = ${userId}
-    `)
+
+  const runJob = async (job: DeliveryJob): Promise<string | undefined> => {
+    let result: Awaited<ReturnType<typeof deliverWebhook>>
+    try {
+      result = await deliverWebhook(job.hook, 'bill.due', job.payload, job.deliveryId)
+    } catch (error) {
+      result = {
+        delivered: false,
+        status: 0,
+        error: error instanceof Error ? error.message : 'the call failed',
+      }
+    }
+    if (result.delivered) {
+      delivered++
+      receivedByTarget.set(job.target, (receivedByTarget.get(job.target) ?? 0) + 1)
+      return undefined
+    }
+    const reason = result.error ?? 'the call failed'
+    recordFailure(job.target.userId, `${job.hook.url}: ${reason}`)
+    // Only transport/timeout/invalid-URL failures trip the breaker; HTTP 5xx may be per-bill.
+    return result.status === 0 ? reason : undefined
   }
-  return { bills: bills.length, delivered, failures }
+
+  await new Promise<void>((resolveAll) => {
+    const ready = jobs
+    let head = 0
+    const brokenHooks = new Map<string, string>()
+    const healthyHooks = new Set<string>()
+    const probingHooks = new Set<string>()
+    const deferredByHook = new Map<string, DeliveryJob[]>()
+    let active = 0
+
+    const pump = () => {
+      while (active < WEBHOOK_CONCURRENCY && head < ready.length) {
+        const job = ready[head++]!
+        if (head === ready.length) {
+          ready.length = 0
+          head = 0
+        }
+        const hookId = job.hook.id
+        const tripped = brokenHooks.get(hookId)
+        if (tripped !== undefined) {
+          recordFailure(job.target.userId, `${job.hook.url}: ${tripped}`)
+          continue
+        }
+        if (!healthyHooks.has(hookId) && probingHooks.has(hookId)) {
+          let deferred = deferredByHook.get(hookId)
+          if (!deferred) {
+            deferred = []
+            deferredByHook.set(hookId, deferred)
+          }
+          deferred.push(job)
+          continue
+        }
+        const isProbe = !healthyHooks.has(hookId)
+        if (isProbe) probingHooks.add(hookId)
+        active++
+        void runJob(job).then((deadReason) => {
+          active--
+          if (isProbe) {
+            probingHooks.delete(hookId)
+            const deferred = deferredByHook.get(hookId)
+            deferredByHook.delete(hookId)
+            if (deadReason !== undefined) {
+              brokenHooks.set(hookId, deadReason)
+              if (deferred) {
+                for (const d of deferred) recordFailure(d.target.userId, `${d.hook.url}: ${deadReason}`)
+              }
+            } else {
+              healthyHooks.add(hookId)
+              if (deferred) ready.push(...deferred)
+            }
+          } else if (deadReason !== undefined) {
+            brokenHooks.set(hookId, deadReason)
+          }
+          pump()
+          if (active === 0 && head >= ready.length) resolveAll()
+        })
+      }
+      if (active === 0 && head >= ready.length) resolveAll()
+    }
+
+    pump()
+  })
+
+  const announced: [id: string, dueOn: string, userId: string][] = []
+  for (const target of targets) {
+    const received = receivedByTarget.get(target) ?? 0
+    if (isAnnounced(received, target.hooks.length)) {
+      announced.push([target.bill.id, target.bill.nextDueOn, target.userId])
+    }
+  }
+  return { delivered, failures, userFailures, announced }
+}
+
+/** Marks all fully delivered bills in one statement and one JSON bind, scoped by bill id and owner. */
+export async function markBillsAnnounced(
+  db: Db,
+  announced: [id: string, dueOn: string, userId: string][],
+): Promise<void> {
+  if (announced.length === 0) return
+  await db.run(sql`
+    update ${recurringExpense}
+    set ${sql.identifier(recurringExpense.notifiedOn.name)} = delivered.value ->> 1
+    from json_each(${JSON.stringify(announced)}) as delivered
+    where ${recurringExpense.id} = (delivered.value ->> 0)
+      and ${recurringExpense.userId} = (delivered.value ->> 2)
+  `)
 }

@@ -139,11 +139,18 @@ test('the daily run checks the bills of a user who asked for a reminder and has 
   }
 })
 
-test('cron rotates a bounded cohort, excludes guests, and reads only bills for zero-due candidates', async () => {
+test('cron batches all eligible users in one run, skips idle guest deletes, and excludes guests', async () => {
   const { sqlite, d1 } = openTestDb()
   const now = Date.parse('2026-11-29T13:17:00Z')
   mock.timers.enable({ apis: ['Date'], now })
+  const originalFetch = globalThis.fetch
+  const deliveredTo: string[] = []
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    deliveredTo.push((init?.headers as Record<string, string>)['X-DQFinance-Delivery']!)
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
   try {
+    const due = shiftDay(todayIn(TIMEZONE, new Date(now)), 1)
     const users = Array.from({ length: 12 }, (_, i) => `user-${i}`)
     for (const [i, id] of [...users, 'guest'].entries()) {
       sqlite
@@ -155,36 +162,91 @@ test('cron rotates a bounded cohort, excludes guests, and reads only bills for z
       sqlite
         .prepare(`INSERT INTO webhook (id, user_id, url, secret, active, created_at) VALUES (?, ?, 'https://receiver.example.com', 'secret', 1, 1)`)
         .run(`hook-${id}`, id)
+      sqlite.prepare(`INSERT INTO bank (id, user_id, name, created_at) VALUES (?, ?, 'Bank', 1)`).run(`bank-${id}`, id)
+      sqlite.prepare(`INSERT INTO bank_account (id, user_id, bank_id, name, created_at) VALUES (?, ?, ?, 'Checking', 1)`).run(`acc-${id}`, id, `bank-${id}`)
+      sqlite.prepare(`INSERT INTO product (id, user_id, bank_account_id, type, name, currency, created_at) VALUES (?, ?, ?, 'checking', 'P', 'COP', 1)`).run(`prod-${id}`, id, `acc-${id}`)
+      sqlite.prepare(`INSERT INTO card (id, user_id, product_id, kind, name, created_at) VALUES (?, ?, ?, 'credit', 'Visa', 1)`).run(`card-${id}`, id, `prod-${id}`)
+      sqlite.prepare(`INSERT INTO category (id, user_id, name, kind, created_at) VALUES (?, ?, 'Food', 'expense', 1)`).run(`cat-${id}`, id)
+      sqlite
+        .prepare(
+          `INSERT INTO recurring_expense (id, user_id, name, amount_cents, currency, card_id, category_id, frequency, starts_on, next_due_on, active, created_at) VALUES (?, ?, 'Gym', 5000000, 'COP', ?, ?, 'monthly', ?, ?, 1, 1)`,
+        )
+        .run(`bill-${id}`, id, `card-${id}`, `cat-${id}`, due, due)
     }
 
-    const checked: string[] = []
-    const prepare = d1.prepare.bind(d1)
-    const queries = mock.method(d1, 'prepare', (sql: string) => {
-      const stmt = prepare(sql)
-      if (sql.includes('from "recurring_expense" where') && sql.startsWith('select')) {
-        const bind = stmt.bind.bind(stmt)
-        mock.method(stmt, 'bind', (...params: unknown[]) => {
-          checked.push(String(params[0]))
-          return bind(...params)
-        })
-      }
-      return stmt
-    })
-    const db = createDb(d1)
-    const seen = new Set<string>()
-    for (const time of [now, now + DAY_MS]) {
-      mock.timers.setTime(time)
-      checked.length = 0
-      queries.mock.resetCalls()
-      await runScheduled(db)
-      const reads = queries.mock.calls.filter(({ arguments: [sql] }) => sql.startsWith('select'))
-      assert.equal(checked.length, 9)
-      assert.equal(reads.length, 1 + checked.length)
-      assert.equal(new Set(checked).size, checked.length)
-      for (const id of checked) seen.add(id)
-    }
-    assert.deepEqual(seen, new Set(users))
+    const queries = mock.method(d1, 'prepare')
+    await runScheduled(createDb(d1), new Date(now))
+
+    const sqlCalls = queries.mock.calls.map(({ arguments: [q] }) => q)
+    const deletes = sqlCalls.filter((q) => /^\s*delete\b/i.test(q))
+    const selects = sqlCalls.filter((q) => /^\s*select\b/i.test(q))
+    const updates = sqlCalls.filter((q) => /^\s*update\b/i.test(q))
+    assert.equal(deletes.length, 0, 'idle day with 0 abandoned guests skips the 22-delete batch')
+    assert.equal(selects.length, 3, 'guest guard + eligible hooks + due bills')
+    assert.equal(updates.length, 1, 'single batched notified_on update across all users')
+    assert.deepEqual(new Set(deliveredTo), new Set(users.map((id) => `bill-${id}:${due}`)))
+    const guestNotified = (
+      sqlite.prepare(`SELECT notified_on AS n FROM recurring_expense WHERE id = 'bill-guest'`).get() as { n: string | null }
+    ).n
+    assert.equal(guestNotified, null)
   } finally {
+    globalThis.fetch = originalFetch
     mock.timers.reset()
   }
+})
+
+test('batched cron keeps partial-failure notifiedOn safety, honors per-user lead days, and isolates bad timezones', async () => {
+  const { sqlite, d1 } = openTestDb()
+  const now = new Date('2026-11-29T13:17:00Z')
+  const today = todayIn(TIMEZONE, now)
+  const addUser = (id: string, tz: string, leadDays: number, hooks: string[], dueOn: string) => {
+    sqlite
+      .prepare(`INSERT INTO user (id, name, email, email_verified, is_anonymous, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?)`)
+      .run(id, id, `${id}@example.test`, now.getTime(), now.getTime())
+    sqlite
+      .prepare(`INSERT INTO user_settings (user_id, country, locale, timezone, primary_currency, onboarded_at, reminder_lead_days) VALUES (?, 'CO', 'en', ?, 'COP', 1, ?)`)
+      .run(id, tz, leadDays)
+    hooks.forEach((url, i) => {
+      sqlite
+        .prepare(`INSERT INTO webhook (id, user_id, url, secret, active, created_at) VALUES (?, ?, ?, 'secret', 1, 1)`)
+        .run(`hook-${id}-${i}`, id, url)
+    })
+    sqlite.prepare(`INSERT INTO bank (id, user_id, name, created_at) VALUES (?, ?, 'Bank', 1)`).run(`bank-${id}`, id)
+    sqlite.prepare(`INSERT INTO bank_account (id, user_id, bank_id, name, created_at) VALUES (?, ?, ?, 'Checking', 1)`).run(`acc-${id}`, id, `bank-${id}`)
+    sqlite.prepare(`INSERT INTO product (id, user_id, bank_account_id, type, name, currency, created_at) VALUES (?, ?, ?, 'checking', 'P', 'COP', 1)`).run(`prod-${id}`, id, `acc-${id}`)
+    sqlite.prepare(`INSERT INTO card (id, user_id, product_id, kind, name, created_at) VALUES (?, ?, ?, 'credit', 'Visa', 1)`).run(`card-${id}`, id, `prod-${id}`)
+    sqlite.prepare(`INSERT INTO category (id, user_id, name, kind, created_at) VALUES (?, ?, 'Food', 'expense', 1)`).run(`cat-${id}`, id)
+    sqlite
+      .prepare(
+        `INSERT INTO recurring_expense (id, user_id, name, amount_cents, currency, card_id, category_id, frequency, starts_on, next_due_on, active, created_at) VALUES (?, ?, 'Gym', 5000000, 'COP', ?, ?, 'monthly', ?, ?, 1, 1)`,
+      )
+      .run(`bill-${id}`, id, `card-${id}`, `cat-${id}`, dueOn, dueOn)
+  }
+
+  addUser('ok-user', TIMEZONE, 3, ['https://ok-1.example.com', 'https://ok-2.example.com'], shiftDay(today, 2))
+  addUser('partial-user', TIMEZONE, 3, ['https://ok-1.example.com', 'https://fail.example.com'], shiftDay(today, 2))
+  addUser('later-user', TIMEZONE, 1, ['https://ok-1.example.com'], shiftDay(today, 3))
+  addUser('bad-tz-user', 'Not/A_Timezone', 3, ['https://ok-1.example.com'], shiftDay(today, 1))
+
+  const originalFetch = globalThis.fetch
+  const calls: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    calls.push(`${(init?.headers as Record<string, string>)['X-DQFinance-Delivery']}->${url}`)
+    return new Response(null, { status: url.includes('fail') ? 500 : 204 })
+  }) as typeof fetch
+  try {
+    await runScheduled(createDb(d1), now)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  const notified = (id: string) =>
+    (sqlite.prepare(`SELECT notified_on AS n FROM recurring_expense WHERE id = ?`).get(`bill-${id}`) as { n: string | null }).n
+  assert.equal(notified('ok-user'), shiftDay(today, 2))
+  assert.equal(notified('partial-user'), null)
+  assert.equal(notified('later-user'), null)
+  assert.equal(notified('bad-tz-user'), null)
+  assert.equal(calls.some((c) => c.startsWith('bill-later-user:')), false)
+  assert.equal(calls.some((c) => c.startsWith('bill-bad-tz-user:')), false)
 })

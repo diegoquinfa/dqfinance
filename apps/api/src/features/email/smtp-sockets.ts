@@ -25,6 +25,7 @@ function wrap(socket: Socket): SmtpSocket {
   const writer = socket.writable.getWriter()
   const decoder = new TextDecoder()
   let buffer = ''
+  let closed = false
   return {
     async readLine() {
       for (;;) {
@@ -46,7 +47,9 @@ function wrap(socket: Socket): SmtpSocket {
       return wrap(socket.startTls())
     },
     async close() {
-      await socket.close()
+      if (closed) return
+      closed = true
+      await Promise.allSettled([reader.cancel(), socket.close()])
     },
   }
 }
