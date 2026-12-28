@@ -15,11 +15,12 @@ import { Spinner } from '#/shared/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import { toast } from 'sonner'
 import { ContactCompareChart } from './contact-compare-chart'
-import { ContactRow } from './contact-row'
+import { ContactRow, DeleteContactDialog, RenameContactDialog } from './contact-row'
 import {
   useCounterparties,
   useCounterpartiesDetail,
   useCreateCounterparty,
+  type Counterparty,
   type CounterpartyKind,
   type NewCounterparty,
 } from './counterparties-api'
@@ -113,6 +114,8 @@ export function ContactsPage() {
   const navigate = useNavigate()
   const { data: settings } = useSettings()
   const [months, setMonths] = useState<Months>('12')
+  const [editingContact, setEditingContact] = useState<Counterparty | null>(null)
+  const [deletingContact, setDeletingContact] = useState<Counterparty | null>(null)
   const kind = search.kind ?? 'all'
   const term = search.search ?? ''
   // The chosen contacts travel in the URL too: a reload or a shared link keeps the comparison.
@@ -258,11 +261,33 @@ export function ContactsPage() {
                       ? { selected, onToggle: () => toggleCompare(contact.id) }
                       : undefined
                   }
+                  onRename={setEditingContact}
+                  onDelete={setDeletingContact}
                 />
               )
             })}
           </ul>
         </Section>
+      )}
+      {editingContact && (
+        <RenameContactDialog
+          key={editingContact.id}
+          contact={editingContact}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditingContact(null)
+          }}
+        />
+      )}
+      {deletingContact && (
+        <DeleteContactDialog
+          key={deletingContact.id}
+          contact={deletingContact}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeletingContact(null)
+          }}
+        />
       )}
     </Sections>
   )
