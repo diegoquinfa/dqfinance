@@ -35,5 +35,13 @@ export const savingsContribution = sqliteTable(
     contributedOn: text('contributed_on').notNull(),
     createdAt: createdAt(),
   },
-  (table) => [index('savings_contribution_goal_idx').on(table.goalId)],
+  (table) => [
+    index('savings_contribution_goal_idx').on(table.goalId),
+    index('savings_contribution_user_date_idx').on(
+      table.userId,
+      table.contributedOn,
+      table.goalId,
+      table.amountCents,
+    ),
+  ],
 )

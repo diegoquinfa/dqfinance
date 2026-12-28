@@ -1,5 +1,5 @@
 import { and, desc, eq, or, sql } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/sqlite-core'
+import { alias, unionAll } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import type { Db } from '../../db'
 import { isoDate } from '../../shared/dates'
@@ -63,6 +63,38 @@ const searchableCategoryName = (locale: Locale) => {
   return sql`coalesce(${category.name}, case ${category.systemKey} ${systemNames} end)`
 }
 
+/** Non-source, non-search predicates shared by movement list and summary rewrites. */
+export function coreTransactionFilters(
+  userId: string,
+  input: Pick<z.infer<typeof listTransactionsInput>, 'type' | 'categoryId' | 'counterpartyId' | 'from' | 'to'>,
+  timeZone = 'UTC',
+) {
+  return and(
+    eq(transaction.userId, userId),
+    input.type ? eq(transaction.type, input.type) : undefined,
+    input.categoryId ? eq(transaction.categoryId, input.categoryId) : undefined,
+    input.counterpartyId ? eq(transaction.counterpartyId, input.counterpartyId) : undefined,
+    dayFilter(transaction.occurredAt, timeZone, input.from, input.to),
+  )
+}
+
+/** Source predicate for non-product filters (`card` / `cash_wallet`). */
+export function singleSourceFilter(input: Pick<z.infer<typeof listTransactionsInput>, 'sourceType' | 'sourceId'>) {
+  if (!input.sourceType || !input.sourceId || input.sourceType === 'product') return undefined
+  return eq(input.sourceType === 'card' ? transaction.cardId : transaction.cashWalletId, input.sourceId)
+}
+
+/**
+ * Disjoint indexed source branches for a product and its debit cards, used when `sourceType === 'product'`.
+ * Avoids `OR (card.product_id = ? AND card.kind = 'debit')`, which forces a scan of all user rows.
+ */
+export function productSourceCondition(userId: string, sourceId: string) {
+  return {
+    direct: eq(transaction.productId, sourceId),
+    debit: and(eq(card.productId, sourceId), eq(card.kind, 'debit'), eq(card.userId, userId)),
+  }
+}
+
 /**
  * The WHERE of a movement query. The query must left-join `card` on `transaction.cardId`.
  * The days are the user's: `timeZone` turns them into instants. It defaults to UTC, the calendar's own way.
@@ -80,16 +112,12 @@ export function transactionFilters(
       ? input.sourceType === 'product'
         ? // A product's movements include its debit cards' (credit card charges are card debt).
           or(eq(transaction.productId, input.sourceId), and(eq(card.productId, input.sourceId), eq(card.kind, 'debit')))
-        : eq(input.sourceType === 'card' ? transaction.cardId : transaction.cashWalletId, input.sourceId)
+        : singleSourceFilter(input)
       : undefined
 
   return and(
-    eq(transaction.userId, userId),
-    input.type ? eq(transaction.type, input.type) : undefined,
+    coreTransactionFilters(userId, input, timeZone),
     bySource,
-    input.categoryId ? eq(transaction.categoryId, input.categoryId) : undefined,
-    input.counterpartyId ? eq(transaction.counterpartyId, input.counterpartyId) : undefined,
-    dayFilter(transaction.occurredAt, timeZone, input.from, input.to),
     searchFilter(searchTerms(input.q ?? ''), {
       title: transaction.title,
       description: transaction.description,
@@ -100,36 +128,114 @@ export function transactionFilters(
 
 export async function listTransactions(db: Db, userId: string, locale: Locale, input: z.infer<typeof listTransactionsInput>) {
   const { timezone } = await requireSettings(db, userId)
-  const rows = await db
-    .select({
-      transaction,
-      productName: product.name,
-      walletName: cashWallet.name,
-      cardName: card.name,
-      categoryName: category.name,
-      categorySystemKey: category.systemKey,
-      counterpartyName: counterparty.name,
-      counterpartyKind: counterparty.kind,
-      cardCurrency: cardProduct.currency,
-      sourceBankName: sourceBank.name,
-      sourceLast4: sourceAccount.last4,
-      cardBankName: cardBank.name,
-      cardLast4: card.last4,
-    })
-    .from(transaction)
-    .leftJoin(product, eq(product.id, transaction.productId))
-    .leftJoin(cashWallet, eq(cashWallet.id, transaction.cashWalletId))
-    .leftJoin(card, eq(card.id, transaction.cardId))
-    .leftJoin(cardProduct, eq(cardProduct.id, card.productId))
-    .innerJoin(category, eq(category.id, transaction.categoryId))
-    .leftJoin(counterparty, eq(counterparty.id, transaction.counterpartyId))
-    .leftJoin(sourceAccount, eq(sourceAccount.id, product.bankAccountId))
-    .leftJoin(sourceBank, eq(sourceBank.id, sourceAccount.bankId))
-    .leftJoin(cardAccount, eq(cardAccount.id, cardProduct.bankAccountId))
-    .leftJoin(cardBank, eq(cardBank.id, cardAccount.bankId))
-    .where(transactionFilters(userId, input, timezone, locale))
-    .orderBy(desc(transaction.occurredAt))
-    .limit(input.limit ?? 50)
+  const limit = input.limit ?? 50
+  const baseSelect = {
+    transaction,
+    productName: product.name,
+    walletName: cashWallet.name,
+    cardName: card.name,
+    categoryName: category.name,
+    categorySystemKey: category.systemKey,
+    counterpartyName: counterparty.name,
+    counterpartyKind: counterparty.kind,
+    cardCurrency: cardProduct.currency,
+    sourceBankName: sourceBank.name,
+    sourceLast4: sourceAccount.last4,
+    cardBankName: cardBank.name,
+    cardLast4: card.last4,
+  }
+
+  let rows
+  if (input.sourceType === 'product' && input.sourceId) {
+    const terms = searchTerms(input.q ?? '')
+    const { direct, debit } = productSourceCondition(userId, input.sourceId)
+    const dateRange = dayFilter(transaction.occurredAt, timezone, input.from, input.to)
+    // When searching, keep only source + user + date range inside each branch so searchFilter binds once
+    // and worst-case 6-term queries stay below D1's 100-variable limit.
+    const branchFilters =
+      terms.length > 0 ? and(eq(transaction.userId, userId), dateRange) : coreTransactionFilters(userId, input, timezone)
+
+    const directBranch =
+      terms.length > 0
+        ? db.select({ txId: transaction.id }).from(transaction).where(and(direct, branchFilters))
+        : db
+            .select({ txId: transaction.id })
+            .from(transaction)
+            .where(and(direct, branchFilters))
+            .orderBy(desc(transaction.occurredAt))
+            .limit(limit)
+
+    const debitBranch =
+      terms.length > 0
+        ? db
+            .select({ txId: transaction.id })
+            .from(card)
+            .innerJoin(transaction, and(eq(transaction.cardId, card.id), eq(transaction.userId, userId)))
+            .where(and(debit, dateRange))
+        : db
+            .select({ txId: transaction.id })
+            .from(card)
+            .innerJoin(transaction, and(eq(transaction.cardId, card.id), eq(transaction.userId, userId)))
+            .where(and(debit, branchFilters))
+            .orderBy(desc(transaction.occurredAt))
+            .limit(limit)
+
+    // SQLite requires wrapping ordered/limited UNION ALL arms in subqueries.
+    const matched = db.$with('matched_tx').as(
+      unionAll(
+        db.select({ txId: sql<string>`"direct_tx"."id"`.as('tx_id') }).from(directBranch.as('direct_tx')),
+        db.select({ txId: sql<string>`"debit_tx"."id"`.as('tx_id') }).from(debitBranch.as('debit_tx')),
+      ),
+    )
+
+    const outerWhere =
+      terms.length > 0
+        ? and(
+            coreTransactionFilters(userId, input, timezone),
+            searchFilter(terms, {
+              title: transaction.title,
+              description: transaction.description,
+              category: searchableCategoryName(locale),
+            }),
+          )
+        : eq(transaction.userId, userId)
+
+    rows = await db
+      .with(matched)
+      .select(baseSelect)
+      .from(matched)
+      .innerJoin(transaction, sql`${transaction.id} = "matched_tx"."tx_id"`)
+      .leftJoin(product, eq(product.id, transaction.productId))
+      .leftJoin(cashWallet, eq(cashWallet.id, transaction.cashWalletId))
+      .leftJoin(card, eq(card.id, transaction.cardId))
+      .leftJoin(cardProduct, eq(cardProduct.id, card.productId))
+      .innerJoin(category, eq(category.id, transaction.categoryId))
+      .leftJoin(counterparty, eq(counterparty.id, transaction.counterpartyId))
+      .leftJoin(sourceAccount, eq(sourceAccount.id, product.bankAccountId))
+      .leftJoin(sourceBank, eq(sourceBank.id, sourceAccount.bankId))
+      .leftJoin(cardAccount, eq(cardAccount.id, cardProduct.bankAccountId))
+      .leftJoin(cardBank, eq(cardBank.id, cardAccount.bankId))
+      .where(outerWhere)
+      .orderBy(desc(transaction.occurredAt))
+      .limit(limit)
+  } else {
+    rows = await db
+      .select(baseSelect)
+      .from(transaction)
+      .leftJoin(product, eq(product.id, transaction.productId))
+      .leftJoin(cashWallet, eq(cashWallet.id, transaction.cashWalletId))
+      .leftJoin(card, eq(card.id, transaction.cardId))
+      .leftJoin(cardProduct, eq(cardProduct.id, card.productId))
+      .innerJoin(category, eq(category.id, transaction.categoryId))
+      .leftJoin(counterparty, eq(counterparty.id, transaction.counterpartyId))
+      .leftJoin(sourceAccount, eq(sourceAccount.id, product.bankAccountId))
+      .leftJoin(sourceBank, eq(sourceBank.id, sourceAccount.bankId))
+      .leftJoin(cardAccount, eq(cardAccount.id, cardProduct.bankAccountId))
+      .leftJoin(cardBank, eq(cardBank.id, cardAccount.bankId))
+      .where(transactionFilters(userId, input, timezone, locale))
+      .orderBy(desc(transaction.occurredAt))
+      .limit(limit)
+  }
 
   return rows.map(({ transaction: t, ...joined }) => ({
     id: t.id,
