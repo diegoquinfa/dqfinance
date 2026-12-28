@@ -4,8 +4,10 @@ import { sourceKey } from '../../shared/source-key'
 import { bank, bankAccount, card, cashWallet, product } from '../accounts/account.schema'
 import type { Balances, CardDebt } from './compute-balances'
 import {
-  loadDomesticFirstOrders,
+  buildAdjustedForeignQueries,
+  buildDomesticFirstQuery,
   replayAdjustedForeignPairs,
+  resolveDomesticFirstOrders,
   type BalanceAdjustmentRow,
   type DebtSlice,
 } from './sql-balance-fallbacks'
@@ -51,9 +53,9 @@ const anchorsCte = (userId: string, nowMs: number) => sql`
 `
 
 /**
- * Computes current balances as of `now` via an atomic SQL batch anchored at each source's latest
- * observed adjustment (D1/D2). Foreign-currency credit-card pairs that carry a balance adjustment
- * replay in a constant 2-query batch via `computeBalances`.
+ * Computes current balances as of `now` via one atomic SQL batch anchored at each source's latest
+ * observed adjustment (D1/D2). Adjusted foreign-currency credit-card pairs replay in-memory from
+ * rows fetched inside the same batch snapshot.
  */
 export async function getBalancesFromSql(
   db: Db,
@@ -256,18 +258,35 @@ export async function getBalancesFromSql(
       group by r.card_id, r.currency
     )`)
 
-  // One D1 batch runs every Wave 1 read in a single atomic transaction/snapshot.
-  const [products, cashWallets, cards, rawAdjustments, txRows, trRows, inTransitRows, foreignRows] =
-    await db.batch([
-      productsQuery,
-      cashWalletsQuery,
-      cardsQuery,
-      adjustmentsQuery,
-      txQuery,
-      trQuery,
-      inTransitQuery,
-      foreignQuery,
-    ])
+  const [adjForeignTxQuery, adjForeignTrQuery] = buildAdjustedForeignQueries(db, userId, nowMs, exclude)
+  const domesticFirstQuery = buildDomesticFirstQuery(db, userId, nowMs, exclude)
+
+  // One D1 batch runs every read in a single atomic transaction/snapshot (1 RTT, 0 Wave 2 queries).
+  const [
+    products,
+    cashWallets,
+    cards,
+    rawAdjustments,
+    txRows,
+    trRows,
+    inTransitRows,
+    foreignRows,
+    adjForeignTxs,
+    adjForeignTrs,
+    domesticFirstRows,
+  ] = await db.batch([
+    productsQuery,
+    cashWalletsQuery,
+    cardsQuery,
+    adjustmentsQuery,
+    txQuery,
+    trQuery,
+    inTransitQuery,
+    foreignQuery,
+    adjForeignTxQuery,
+    adjForeignTrQuery,
+    domesticFirstQuery,
+  ])
 
   const cardMap = new Map(cards.map((c) => [c.id, c]))
   const anchorByKey = new Map<string, { at: number; id: string; observed: number }>()
@@ -353,13 +372,11 @@ export async function getBalancesFromSql(
   }
 
   if (foreignAdjByPair.size > 0) {
-    const replayed = await replayAdjustedForeignPairs(
-      db,
-      userId,
+    const replayed = replayAdjustedForeignPairs(
       [...foreignAdjByPair.values()],
+      adjForeignTxs,
+      adjForeignTrs,
       cardMap,
-      now,
-      excludeTransferId,
     )
     for (const item of replayed) {
       if (!item) continue
@@ -374,7 +391,7 @@ export async function getBalancesFromSql(
     (c) => totalForKey(`card:${c.id}`) !== 0 && (foreignDebtsByCard.get(c.id)?.length ?? 0) > 0,
   )
   const domesticFirstByCard = multiCurrency
-    ? await loadDomesticFirstOrders(db, userId, nowMs, excludeTransferId)
+    ? resolveDomesticFirstOrders(domesticFirstRows, rawAdjustments, cardMap)
     : new Map()
 
   return {

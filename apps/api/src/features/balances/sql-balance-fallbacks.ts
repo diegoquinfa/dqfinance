@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm'
+import { type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../../db'
 import { computeBalances, type CardDebt, type Ledger } from './compute-balances'
 
@@ -25,23 +25,25 @@ export type BalanceAdjustmentRow = {
   adjustedAt: Date
 }
 
-/**
- * Replays only foreign-currency credit-card pairs that carry a balance adjustment (exact BigInt
- * basis scaling), fetching all pairs in a constant 2-query batch via `json_each`.
- */
-export async function replayAdjustedForeignPairs(
-  db: Db,
-  userId: string,
-  pairs: { cardId: string; currency: string; rows: BalanceAdjustmentRow[] }[],
-  cardMap: Map<string, BalanceCardRow>,
-  now: Date,
-  excludeTransferId?: string,
-) {
-  const nowMs = now.getTime()
-  const exclude = excludeTransferId ? sql`and tr.id != ${excludeTransferId}` : sql``
-  const pairsJson = JSON.stringify(pairs.map(({ cardId, currency }) => ({ cardId, currency })))
+const adjForeignPairsCte = (userId: string, nowMs: number) => sql`
+  with adj_foreign_pairs as (
+    select distinct ba.card_id, ba.currency, p.currency as card_currency
+    from balance_adjustment ba
+    inner join card c on c.id = ba.card_id and c.user_id = ${userId} and c.kind = 'credit'
+    inner join product p on p.id = c.product_id
+    where ba.user_id = ${userId} and ba.adjusted_at <= ${nowMs}
+      and ba.card_id is not null and ba.currency != p.currency
+  )
+`
 
-  const txQuery = db
+/**
+ * Builds the 2 Wave 1 batch queries that fetch movements for foreign-currency credit-card pairs
+ * carrying a balance adjustment. Returns 0 rows with 0 inner lookups when none exist.
+ */
+export function buildAdjustedForeignQueries(db: Db, userId: string, nowMs: number, exclude: SQL) {
+  const pairs = adjForeignPairsCte(userId, nowMs)
+
+  const adjForeignTxQuery = db
     .select({
       id: sql<string>`id`,
       type: sql<'income' | 'expense'>`type`,
@@ -54,6 +56,8 @@ export async function replayAdjustedForeignPairs(
       occurredAt: sql<number>`occurredAt`,
     })
     .from(sql`(
+      ${pairs},
+      adj_foreign_cards as (select distinct card_id, card_currency from adj_foreign_pairs)
       select
         t.id as id,
         t.type as type,
@@ -64,15 +68,18 @@ export async function replayAdjustedForeignPairs(
         t.cash_wallet_id as cashWalletId,
         t.card_id as cardId,
         t.occurred_at as occurredAt
-      from json_each(${pairsJson}) j
+      from adj_foreign_cards fc
       cross join "transaction" t
-        on t.user_id = ${userId}
-        and t.card_id = json_extract(j.value, '$.cardId')
-        and t.currency = json_extract(j.value, '$.currency')
+        on t.card_id = fc.card_id
+        and t.user_id = ${userId}
         and t.occurred_at <= ${nowMs}
+      where t.currency != fc.card_currency
+        and exists (
+          select 1 from adj_foreign_pairs fp where fp.card_id = t.card_id and fp.currency = t.currency
+        )
     )`)
 
-  const trQuery = db
+  const adjForeignTrQuery = db
     .select({
       id: sql<string>`id`,
       fromProductId: sql<string | null>`fromProductId`,
@@ -89,6 +96,7 @@ export async function replayAdjustedForeignPairs(
       receivedAt: sql<number>`receivedAt`,
     })
     .from(sql`(
+      ${pairs}
       select
         tr.id as id,
         tr.from_product_id as fromProductId,
@@ -103,18 +111,32 @@ export async function replayAdjustedForeignPairs(
         tr.cost_basis_cents as costBasisCents,
         tr.sent_at as sentAt,
         tr.received_at as receivedAt
-      from json_each(${pairsJson}) j
+      from adj_foreign_pairs fp
       cross join transfer tr
         on tr.user_id = ${userId}
-        and tr.to_card_id = json_extract(j.value, '$.cardId')
-        and tr.received_currency = json_extract(j.value, '$.currency')
+        and tr.to_card_id = fp.card_id
+        and tr.received_currency = fp.currency
         and tr.received_at is not null
         and tr.received_at <= ${nowMs}
-        and tr.sent_at <= ${nowMs} ${exclude}
+        and +tr.sent_at <= ${nowMs} ${exclude}
     )`)
 
-  const [rawTxs, rawTrs] = await db.batch([txQuery, trQuery])
+  return [adjForeignTxQuery, adjForeignTrQuery] as const
+}
 
+type AdjForeignTxRow = Awaited<ReturnType<typeof buildAdjustedForeignQueries>[0]> extends (infer R)[] ? R : never
+type AdjForeignTrRow = Awaited<ReturnType<typeof buildAdjustedForeignQueries>[1]> extends (infer R)[] ? R : never
+
+/**
+ * Replays foreign-currency credit-card pairs that carry a balance adjustment (exact BigInt basis
+ * scaling) using movements already fetched in the atomic Wave 1 batch.
+ */
+export function replayAdjustedForeignPairs(
+  pairs: { cardId: string; currency: string; rows: BalanceAdjustmentRow[] }[],
+  rawTxs: AdjForeignTxRow[],
+  rawTrs: AdjForeignTrRow[],
+  cardMap: Map<string, BalanceCardRow>,
+) {
   const txsByPair = new Map<string, Ledger['transactions']>()
   for (const r of rawTxs) {
     const key = `${r.cardId}\0${r.currency}`
@@ -179,43 +201,93 @@ export async function replayAdjustedForeignPairs(
   })
 }
 
-/** Loads the earliest movement timestamp for each credit card's own-currency debt (used to order multi-currency `debts`). */
-export async function loadDomesticFirstOrders(
-  db: Db,
-  userId: string,
-  nowMs: number,
-  excludeTransferId?: string,
+/**
+ * Builds the Wave 1 batch query for each credit card's earliest domestic tx/transfer movement
+ * via indexed `ORDER BY ... LIMIT 1` seeks (domestic adjustments are merged from `rawAdjustments`).
+ */
+export function buildDomesticFirstQuery(db: Db, userId: string, nowMs: number, exclude: SQL) {
+  return db
+    .select({
+      cardId: sql<string>`cardId`,
+      at: sql<number>`at`,
+      src: sql<number>`src`,
+      mid: sql<string>`mid`,
+    })
+    .from(sql`(
+      with credit_cards as (
+        select c.id as card_id, p.currency as cur
+        from card c
+        inner join product p on p.id = c.product_id
+        where c.user_id = ${userId} and c.kind = 'credit'
+      ),
+      first_tx_at as materialized (
+        select cc.card_id, cc.cur,
+          (
+            select t.occurred_at
+            from "transaction" t
+            where t.card_id = cc.card_id and t.user_id = ${userId} and t.occurred_at <= ${nowMs} and t.currency = cc.cur
+            order by t.occurred_at asc
+            limit 1
+          ) as at
+        from credit_cards cc
+      ),
+      first_tr_at as materialized (
+        select cc.card_id, cc.cur,
+          (
+            select tr.received_at
+            from transfer tr
+            where tr.user_id = ${userId} and tr.to_card_id = cc.card_id and tr.received_currency = cc.cur
+              and tr.received_at is not null and tr.received_at <= ${nowMs} and +tr.sent_at <= ${nowMs} ${exclude}
+            order by tr.received_at asc
+            limit 1
+          ) as at
+        from credit_cards cc
+      )
+      select f.card_id as cardId, f.at as at, 0 as src,
+        (
+          select min(t.id)
+          from "transaction" t
+          where t.card_id = f.card_id and t.user_id = ${userId} and t.occurred_at = f.at and t.currency = f.cur
+        ) as mid
+      from first_tx_at f
+      where f.at is not null
+      union all
+      select f.card_id as cardId, f.at as at, 2 as src,
+        (
+          select min(tr.id)
+          from transfer tr
+          where tr.user_id = ${userId} and tr.to_card_id = f.card_id and tr.received_currency = f.cur
+            and tr.received_at = f.at and +tr.sent_at <= ${nowMs} ${exclude}
+        ) as mid
+      from first_tr_at f
+      where f.at is not null
+    )`)
+}
+
+/** Merges earliest domestic tx/transfer rows with domestic credit-card adjustments from the same batch. */
+export function resolveDomesticFirstOrders(
+  rows: { cardId: string; at: number; src: number; mid: string }[],
+  rawAdjustments: { id: string; cardId: string | null; currency: string; adjustedAt: number }[],
+  cardMap: Map<string, BalanceCardRow>,
 ) {
-  const exclude = excludeTransferId ? sql`and tr.id != ${excludeTransferId}` : sql``
-  const rows = await db.all<{ cardId: string; at: number; src: number; mid: string }>(sql`
-    with dom_moves as (
-      select t.card_id, t.occurred_at as at, 0 as src, t.id as mid
-      from card c
-      inner join product p on p.id = c.product_id
-      cross join "transaction" t on t.card_id = c.id and t.user_id = ${userId} and t.currency = p.currency and t.occurred_at <= ${nowMs}
-      where c.user_id = ${userId} and c.kind = 'credit'
-      union all
-      select tr.to_card_id, tr.received_at, 2, tr.id
-      from card c
-      inner join product p on p.id = c.product_id
-      cross join transfer tr on tr.to_card_id = c.id and tr.user_id = ${userId} and tr.received_currency = p.currency
-        and tr.sent_at <= ${nowMs} and tr.received_at is not null and tr.received_at <= ${nowMs} ${exclude}
-      where c.user_id = ${userId} and c.kind = 'credit'
-      union all
-      select ba.card_id, ba.adjusted_at, 3, ba.id
-      from card c
-      inner join product p on p.id = c.product_id
-      cross join balance_adjustment ba on ba.card_id = c.id and ba.user_id = ${userId} and ba.currency = p.currency and ba.adjusted_at <= ${nowMs}
-      where c.user_id = ${userId} and c.kind = 'credit'
-    ),
-    ranked as (
-      select card_id as cardId, at, src, mid,
-        row_number() over (partition by card_id order by at asc, src asc, mid asc) as rn
-      from dom_moves
-    )
-    select cardId, at, src, mid from ranked where rn = 1
-  `)
-  return new Map<string, FirstOrder>(
-    rows.map((r) => [r.cardId, { firstAt: Number(r.at), firstSrc: Number(r.src), firstId: String(r.mid) }]),
-  )
+  const best = new Map<string, FirstOrder>()
+  const consider = (cardId: string, firstAt: number, firstSrc: number, firstId: string) => {
+    const prev = best.get(cardId)
+    if (
+      !prev ||
+      firstAt < prev.firstAt ||
+      (firstAt === prev.firstAt &&
+        (firstSrc < prev.firstSrc || (firstSrc === prev.firstSrc && firstId < prev.firstId)))
+    ) {
+      best.set(cardId, { firstAt, firstSrc, firstId })
+    }
+  }
+  for (const r of rows) consider(r.cardId, Number(r.at), Number(r.src), String(r.mid))
+  for (const a of rawAdjustments) {
+    const owner = a.cardId ? cardMap.get(a.cardId) : undefined
+    if (owner?.kind === 'credit' && a.currency === owner.currency) {
+      consider(owner.id, Number(a.adjustedAt), 3, a.id)
+    }
+  }
+  return best
 }
