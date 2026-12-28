@@ -6,7 +6,7 @@ import '../../test/ts-imports.ts'
 import { signBody } from './webhook-signature.ts'
 
 const { createDb } = await import('../../db.ts')
-const { checkDueBills } = await import('./check-due-bills.ts')
+const { checkDueBills, markBillsAnnounced } = await import('./check-due-bills.ts')
 
 const USER = 'user-1'
 const OTHER = 'user-2'
@@ -150,7 +150,7 @@ test('a bill whose hook answered 500 stays unannounced, and the next check annou
   assert.deepEqual(await checkDueBills(createDb(d1), USER), {
     bills: 1,
     delivered: 0,
-    failures: [`${HOOK_A}: the endpoint answered 500`],
+    failures: ['hook-a: the endpoint answered 500'],
   })
   assert.equal(notifiedOn(sqlite, 'bill-1'), null)
 
@@ -178,7 +178,7 @@ test('successful deliveries for different due dates are marked together, after d
   }
 
   assert.deepEqual(await checkDueBills(createDb(d1), USER), {
-    bills: 3, delivered: 2, failures: [`${HOOK_A}: the endpoint answered 500`],
+    bills: 3, delivered: 2, failures: ['hook-a: the endpoint answered 500'],
   })
   assert.deepEqual(seenDuringDelivery, [[null, null, null], [null, null, null], [null, null, null]])
   assert.deepEqual(['first', 'failed', 'last'].map((id) => notifiedOn(sqlite, id)), ['2026-10-15', null, '2026-10-17'])
@@ -198,7 +198,7 @@ test('a bill is not marked while one of two hooks failed, and the retry calls bo
   assert.deepEqual(await checkDueBills(createDb(d1), USER), {
     bills: 1,
     delivered: 1,
-    failures: [`${HOOK_B}: the endpoint answered 500`],
+    failures: ['hook-b: the endpoint answered 500'],
   })
   assert.equal(notifiedOn(sqlite, 'bill-1'), null)
 
@@ -335,4 +335,71 @@ test('healthy hooks deliver concurrently within the 6-connection cap', async () 
   assert.equal(result.delivered, 10)
   assert.ok(maxInFlight > 1, `expected concurrent delivery, got maxInFlight=${maxInFlight}`)
   assert.ok(maxInFlight <= 6, `expected concurrency capped at 6, got maxInFlight=${maxInFlight}`)
+})
+
+test('markBillsAnnounced is monotonic and never regresses notifiedOn on delayed deliveries', async () => {
+  const { sqlite, d1 } = openTestDb()
+  seedUser(sqlite, USER)
+  addBill(sqlite, 'bill-stale', USER, '2026-02-15')
+  addBill(sqlite, 'bill-advance', USER, '2026-03-15')
+  addBill(sqlite, 'bill-fresh', USER, '2026-02-15')
+  sqlite.prepare(`UPDATE recurring_expense SET notified_on = '2026-02-15' WHERE id = 'bill-stale'`).run()
+  sqlite.prepare(`UPDATE recurring_expense SET notified_on = '2026-02-15' WHERE id = 'bill-advance'`).run()
+
+  await markBillsAnnounced(createDb(d1), [
+    ['bill-stale', '2026-01-15', USER],
+    ['bill-advance', '2026-03-15', USER],
+    ['bill-fresh', '2026-02-15', USER],
+  ])
+
+  assert.equal(notifiedOn(sqlite, 'bill-stale'), '2026-02-15')
+  assert.equal(notifiedOn(sqlite, 'bill-advance'), '2026-03-15')
+  assert.equal(notifiedOn(sqlite, 'bill-fresh'), '2026-02-15')
+})
+
+test('failure messages report hookId and never leak webhook URLs or secret tokens', async () => {
+  pinClock()
+  const { sqlite, d1 } = openTestDb()
+  seedUser(sqlite, USER)
+  const secretUrl = 'https://hooks.example.com/private/tok_secret_path?api_key=super_secret_999'
+  addHook(sqlite, 'hook-secret', USER, secretUrl)
+  addBill(sqlite, 'bill-1', USER, '2026-10-17')
+  addBill(sqlite, 'bill-2', USER, '2026-10-17')
+  stubFetch(() => 500)
+
+  const httpFail = await checkDueBills(createDb(d1), USER)
+  assert.deepEqual(httpFail.failures, [
+    'hook-secret: the endpoint answered 500',
+    'hook-secret: the endpoint answered 500',
+  ])
+  for (const msg of httpFail.failures) {
+    assert.equal(msg.includes('tok_secret_path'), false)
+    assert.equal(msg.includes('super_secret_999'), false)
+    assert.equal(msg.includes('hooks.example.com'), false)
+  }
+})
+
+test('checkDueBills respects the per-run subrequest budget and only attempts complete bills', async () => {
+  pinClock()
+  const { sqlite, d1 } = openTestDb()
+  seedUser(sqlite, USER)
+  addHook(sqlite, 'hook-a', USER, HOOK_A)
+  addHook(sqlite, 'hook-b', USER, HOOK_B)
+  addBill(sqlite, 'bill-1', USER, '2026-10-15')
+  addBill(sqlite, 'bill-2', USER, '2026-10-16')
+  addBill(sqlite, 'bill-3', USER, '2026-10-17')
+  const calls = stubFetch(() => 204)
+
+  // Budget 5 with 2 hooks fits 2 complete bills (4 calls), leaving bill-3 untouched for next run.
+  const first = await checkDueBills(createDb(d1), USER, undefined, 5)
+  assert.deepEqual(first, { bills: 2, delivered: 4, failures: [] })
+  assert.equal(calls.length, 4)
+  assert.equal(notifiedOn(sqlite, 'bill-1'), '2026-10-15')
+  assert.equal(notifiedOn(sqlite, 'bill-2'), '2026-10-16')
+  assert.equal(notifiedOn(sqlite, 'bill-3'), null)
+
+  calls.length = 0
+  const second = await checkDueBills(createDb(d1), USER, undefined, 5)
+  assert.deepEqual(second, { bills: 1, delivered: 2, failures: [] })
+  assert.equal(notifiedOn(sqlite, 'bill-3'), '2026-10-17')
 })

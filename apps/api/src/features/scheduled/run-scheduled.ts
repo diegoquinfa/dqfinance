@@ -11,17 +11,28 @@ import { userSettings } from '../settings/settings.schema'
 import {
   deliverBillWebhooks,
   markBillsAnnounced,
+  MAX_WEBHOOK_SUBREQUESTS,
   type BillDeliveryTarget,
 } from '../webhooks/check-due-bills'
 import { webhook } from '../webhooks/webhook.schema'
 import { guestCutoff } from './guest-retention'
 
+/** Per-invocation webhook subrequest budget, keeping headroom under Workers' 50-subrequest limit. */
+export const MAX_SCHEDULED_SUBREQUESTS = MAX_WEBHOOK_SUBREQUESTS
+
+const DAY_MS = 86_400_000
+
 /**
  * The daily run (the cron in wrangler.jsonc). It deletes the guests past their retention (skipping
  * the 22-table delete batch on idle days), then checks due bills across all eligible users in bulk
- * using bounded concurrent webhook delivery and a single batched `notifiedOn` update.
+ * using bounded concurrent webhook delivery, a per-run subrequest budget with fair cross-user
+ * round-robin, and a single batched `notifiedOn` update.
  */
-export async function runScheduled(db: Db, now = new Date()) {
+export async function runScheduled(
+  db: Db,
+  now = new Date(),
+  maxSubrequests = MAX_SCHEDULED_SUBREQUESTS,
+) {
   try {
     await deleteAbandonedGuests(db, now)
   } catch (error) {
@@ -29,13 +40,13 @@ export async function runScheduled(db: Db, now = new Date()) {
   }
 
   try {
-    await checkAllDueBills(db, now)
+    await checkAllDueBills(db, now, maxSubrequests)
   } catch (error) {
     log.error('scheduled.bill_check_failed', { job: 'due_bills', error })
   }
 }
 
-async function checkAllDueBills(db: Db, now: Date) {
+async function checkAllDueBills(db: Db, now: Date, maxSubrequests: number) {
   const eligibleFilter = and(
     eq(webhook.active, true),
     gt(userSettings.reminderLeadDays, 0),
@@ -107,12 +118,25 @@ async function checkAllDueBills(db: Db, now: Date) {
     )
   if (billRows.length === 0) return
 
-  const targets: BillDeliveryTarget[] = []
+  const billsByUser = new Map<string, (typeof billRows)[number][]>()
   for (const bill of billRows) {
     const entry = byUser.get(bill.userId)
     if (!entry || bill.nextDueOn > entry.until) continue
-    targets.push({ userId: bill.userId, bill, hooks: entry.hooks })
+    let list = billsByUser.get(bill.userId)
+    if (!list) {
+      list = []
+      billsByUser.set(bill.userId, list)
+    }
+    list.push(bill)
   }
+  if (billsByUser.size === 0) return
+
+  for (const list of billsByUser.values()) {
+    list.sort((a, b) =>
+      a.nextDueOn < b.nextDueOn ? -1 : a.nextDueOn > b.nextDueOn ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+    )
+  }
+  const targets = selectFairTargets(billsByUser, byUser, now, maxSubrequests)
   if (targets.length === 0) return
 
   const { userFailures, announced } = await deliverBillWebhooks(targets)
@@ -120,6 +144,43 @@ async function checkAllDueBills(db: Db, now: Date) {
     log.error('scheduled.bill_check_failed', { job: 'due_bills', userId, error: errors })
   }
   await markBillsAnnounced(db, announced)
+}
+
+/**
+ * Selects complete bills (all hooks for a bill must fit in the remaining budget) in fair
+ * round-robin across users, rotated by UTC day so a heavy user cannot starve others. Unselected
+ * bills stay unannounced and are picked up on the next run.
+ */
+function selectFairTargets(
+  billsByUser: Map<string, (typeof recurringExpense.$inferSelect)[]>,
+  byUser: Map<string, { until: string; hooks: BillDeliveryTarget['hooks'] }>,
+  now: Date,
+  budget: number,
+): BillDeliveryTarget[] {
+  const userIds = [...billsByUser.keys()].sort()
+  if (userIds.length === 0 || budget <= 0) return []
+  const dayOffset = ((Math.floor(now.getTime() / DAY_MS) % userIds.length) + userIds.length) % userIds.length
+  const orderedUsers = [...userIds.slice(dayOffset), ...userIds.slice(0, dayOffset)]
+
+  const targets: BillDeliveryTarget[] = []
+  const cursors = new Map<string, number>()
+  let remaining = budget
+  let progressed = true
+  while (remaining > 0 && progressed) {
+    progressed = false
+    for (const userId of orderedUsers) {
+      const bills = billsByUser.get(userId)!
+      const index = cursors.get(userId) ?? 0
+      if (index >= bills.length) continue
+      const hooks = byUser.get(userId)!.hooks
+      if (hooks.length === 0 || hooks.length > remaining) continue
+      targets.push({ userId, bill: bills[index]!, hooks })
+      cursors.set(userId, index + 1)
+      remaining -= hooks.length
+      progressed = true
+    }
+  }
+  return targets
 }
 
 /**

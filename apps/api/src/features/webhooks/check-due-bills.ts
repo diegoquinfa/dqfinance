@@ -12,13 +12,18 @@ import { webhook } from './webhook.schema'
 
 /** Matches Workers' 6 simultaneous outgoing connections per isolate. */
 const WEBHOOK_CONCURRENCY = 6
+/** Leaves headroom under Cloudflare Workers' 50-subrequest per-invocation cap. */
+export const MAX_WEBHOOK_SUBREQUESTS = 40
 
 export type DueCheck = {
-  /** The bills that fell inside the lead time and had not been announced. */
+  /**
+   * Due, unannounced bills evaluated for active webhooks in this check (`0` when no active
+   * webhooks exist or reminders are disabled; capped to fit the per-run subrequest budget).
+   */
   bills: number
   /** The calls that reached their endpoint. */
   delivered: number
-  /** The calls that did not, and why. */
+  /** The calls that did not, identified by webhook id (never full URL) and reason. */
   failures: string[]
 }
 
@@ -36,17 +41,21 @@ type DeliveryJob = {
 }
 
 /**
- * Single orchestration boundary for due-bill webhook announcements, called from cron
- * (`runScheduled`), `POST /api/webhooks/check`, and the web shell on load.
+ * Single orchestration boundary for due-bill webhook announcements, called from
+ * `POST /api/webhooks/check` and the web shell on load (cron uses `deliverBillWebhooks` and
+ * `markBillsAnnounced` directly for cross-user batching).
  *
  * Checks active webhooks before reading settings or bills so users with no active hooks spend
- * zero extra queries on page load. Marks `notifiedOn = nextDueOn` only after every active hook
- * received the delivery; with no active hooks, or if any hook fails, `notifiedOn` stays open.
+ * zero extra queries on page load; `bills` therefore reports `0` when no active webhooks exist.
+ * At most `maxSubrequests` webhook calls are scheduled per run (complete bills only, earliest
+ * due first). Marks `notifiedOn = nextDueOn` only after every active hook received the delivery;
+ * with no active hooks, or if any hook fails, `notifiedOn` stays open.
  */
 export async function checkDueBills(
   db: Db,
   userId: string,
   cronSettings?: Pick<Settings, 'timezone' | 'reminderLeadDays'>,
+  maxSubrequests = MAX_WEBHOOK_SUBREQUESTS,
 ): Promise<DueCheck> {
   // Cron already joined the user and loaded settings; HTTP callers still check both here.
   if (!cronSettings) await refuseGuest(db, userId)
@@ -77,12 +86,17 @@ export async function checkDueBills(
       ),
     )
   if (bills.length === 0) return { bills: 0, delivered: 0, failures: [] }
+  bills.sort((a, b) =>
+    a.nextDueOn < b.nextDueOn ? -1 : a.nextDueOn > b.nextDueOn ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  )
+  const selected = bills.slice(0, Math.max(0, Math.floor(maxSubrequests / hooks.length)))
+  if (selected.length === 0) return { bills: 0, delivered: 0, failures: [] }
 
   const { delivered, failures, announced } = await deliverBillWebhooks(
-    bills.map((bill) => ({ userId, bill, hooks })),
+    selected.map((bill) => ({ userId, bill, hooks })),
   )
   await markBillsAnnounced(db, announced)
-  return { bills: bills.length, delivered, failures }
+  return { bills: selected.length, delivered, failures }
 }
 
 /**
@@ -120,7 +134,9 @@ export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promis
   const failures: string[] = []
   const userFailures = new Map<string, string[]>()
   const receivedByTarget = new Map<BillDeliveryTarget, number>()
-  const recordFailure = (userId: string, message: string) => {
+  const recordFailure = (userId: string, hookId: string, reason: string) => {
+    // Log hookId rather than hook.url so tokens in webhook paths or query strings never leak.
+    const message = `${hookId}: ${reason}`
     failures.push(message)
     let list = userFailures.get(userId)
     if (!list) {
@@ -147,7 +163,7 @@ export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promis
       return undefined
     }
     const reason = result.error ?? 'the call failed'
-    recordFailure(job.target.userId, `${job.hook.url}: ${reason}`)
+    recordFailure(job.target.userId, job.hook.id, reason)
     // Only transport/timeout/invalid-URL failures trip the breaker; HTTP 5xx may be per-bill.
     return result.status === 0 ? reason : undefined
   }
@@ -171,7 +187,7 @@ export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promis
         const hookId = job.hook.id
         const tripped = brokenHooks.get(hookId)
         if (tripped !== undefined) {
-          recordFailure(job.target.userId, `${job.hook.url}: ${tripped}`)
+          recordFailure(job.target.userId, hookId, tripped)
           continue
         }
         if (!healthyHooks.has(hookId) && probingHooks.has(hookId)) {
@@ -195,7 +211,7 @@ export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promis
             if (deadReason !== undefined) {
               brokenHooks.set(hookId, deadReason)
               if (deferred) {
-                for (const d of deferred) recordFailure(d.target.userId, `${d.hook.url}: ${deadReason}`)
+                for (const d of deferred) recordFailure(d.target.userId, hookId, deadReason)
               }
             } else {
               healthyHooks.add(hookId)
@@ -224,7 +240,7 @@ export async function deliverBillWebhooks(targets: BillDeliveryTarget[]): Promis
   return { delivered, failures, userFailures, announced }
 }
 
-/** Marks all fully delivered bills in one statement and one JSON bind, scoped by bill id and owner. */
+/** Marks all fully delivered bills in one statement and one JSON bind, scoped by bill id and owner, never regressing `notifiedOn`. */
 export async function markBillsAnnounced(
   db: Db,
   announced: [id: string, dueOn: string, userId: string][],
@@ -236,5 +252,6 @@ export async function markBillsAnnounced(
     from json_each(${JSON.stringify(announced)}) as delivered
     where ${recurringExpense.id} = (delivered.value ->> 0)
       and ${recurringExpense.userId} = (delivered.value ->> 2)
+      and (${recurringExpense.notifiedOn} is null or ${recurringExpense.notifiedOn} < (delivered.value ->> 1))
   `)
 }
