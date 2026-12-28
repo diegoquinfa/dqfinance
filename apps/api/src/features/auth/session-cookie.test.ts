@@ -191,7 +191,7 @@ test('readSignedSession rejects expired sessions and active bans, allows expired
   assert.equal(await readSignedSession(db, req(), secret), null)
 })
 
-test('app skips oauth_resource/jwks on REST, preserves OAuth/MCP and role checks, and exempts /get-session from 429', async (t) => {
+test('app skips oauth_resource/jwks on REST, inits Better Auth once on /mcp, and caps /get-session at 300/min', async (t) => {
   const { sqlite, d1 } = openTestDb()
   t.after(() => sqlite.close())
   const counter = countD1(d1)
@@ -242,10 +242,18 @@ test('app skips oauth_resource/jwks on REST, preserves OAuth/MCP and role checks
     env,
   )
   assert.equal(resourceMeta.status, 200)
+  // /mcp attaches Better Auth once (not twice via overlapping /mcp and /mcp/* middleware)
+  counter.reset()
   const mcpUnauth = await app.request(new Request(`${origin}/mcp`, { method: 'POST' }), {}, env)
   assert.equal(mcpUnauth.status, 401)
+  const mcpOauthResourceQueries = counter.getSqls().filter((sql) => sql.includes('oauth_resource'))
+  assert.equal(
+    mcpOauthResourceQueries.length,
+    1,
+    `expected exactly 1 oauth_resource query on /mcp, got ${mcpOauthResourceQueries.length}`,
+  )
 
-  // 65 rapid /get-session calls never trip HTTP 429
+  // 65 rapid /get-session calls pass (above the default 60/min) while still tracking rate limits up to 300/min
   for (let i = 0; i < 65; i++) {
     const res = await app.request(
       new Request(`${origin}/api/auth/get-session`, { headers: { cookie, 'cf-connecting-ip': '10.0.0.9' } }),
@@ -254,4 +262,25 @@ test('app skips oauth_resource/jwks on REST, preserves OAuth/MCP and role checks
     )
     assert.equal(res.status, 200, `expected 200 on get-session #${i + 1}, got ${res.status}`)
   }
+
+  const bucket = sqlite
+    .prepare(`SELECT key, count FROM rate_limit WHERE key LIKE '%10.0.0.9%'`)
+    .get() as { key: string; count: number } | undefined
+  assert.ok(bucket, 'expected rate_limit row to be recorded for /get-session')
+  assert.equal(bucket.count, 65)
+
+  // Reaching the 300/min dedicated cap enforces HTTP 429
+  sqlite.prepare('UPDATE rate_limit SET count = 299 WHERE key = ?').run(bucket.key)
+  const atCap = await app.request(
+    new Request(`${origin}/api/auth/get-session`, { headers: { cookie, 'cf-connecting-ip': '10.0.0.9' } }),
+    {},
+    env,
+  )
+  assert.equal(atCap.status, 200)
+  const overCap = await app.request(
+    new Request(`${origin}/api/auth/get-session`, { headers: { cookie, 'cf-connecting-ip': '10.0.0.9' } }),
+    {},
+    env,
+  )
+  assert.equal(overCap.status, 429)
 })

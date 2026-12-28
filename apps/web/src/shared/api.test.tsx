@@ -7,18 +7,21 @@ test('REQUEST_TIMEOUT_MS matches the 15s auth client timeout', () => {
 })
 
 test('shouldRetryQuery skips deterministic 4xx ApiError responses', () => {
-  for (const status of [400, 401, 403, 404, 409, 422, 429]) {
+  for (const status of [400, 401, 403, 404, 405, 409, 413, 415, 422, 429]) {
     assert.equal(shouldRetryQuery(0, new ApiError('err', 'msg', status)), false, `status ${status}`)
   }
 })
 
-test('shouldRetryQuery retries network, 5xx, and unknown errors once', () => {
+test('shouldRetryQuery retries network, 408, 5xx, and unknown errors once', () => {
   assert.equal(shouldRetryQuery(0, new ApiError('network', 'offline', 0)), true)
+  assert.equal(shouldRetryQuery(0, new ApiError('timeout', 'request timeout', 408)), true)
   assert.equal(shouldRetryQuery(0, new ApiError('internal', 'boom', 500)), true)
+  assert.equal(shouldRetryQuery(0, new ApiError('bad_gateway', 'bad gateway', 502)), true)
   assert.equal(shouldRetryQuery(0, new ApiError('gateway', 'down', 503)), true)
   assert.equal(shouldRetryQuery(0, new TypeError('Failed to fetch')), true)
 
   assert.equal(shouldRetryQuery(1, new ApiError('network', 'offline', 0)), false)
+  assert.equal(shouldRetryQuery(1, new ApiError('timeout', 'request timeout', 408)), false)
   assert.equal(shouldRetryQuery(1, new ApiError('internal', 'boom', 500)), false)
   assert.equal(shouldRetryQuery(2, new Error('still failing')), false)
 })

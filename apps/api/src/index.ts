@@ -42,17 +42,19 @@ const publicRoutes = new Hono<AppEnv>()
 
 // Better Auth starts D1 I/O on init (oauth_resource, jwks), so build it per request only on routes that need it.
 const attachAuth = createMiddleware<AppEnv>(async (c, next) => {
-  const db = c.var.db
-  c.set(
-    'auth',
-    createAuth(
-      c.env,
-      new URL(c.req.url).origin,
-      drizzleAdapter(db, { provider: 'sqlite', schema }),
-      guestDataHandoff(db),
-      createDbAuthAccess(db, c.env),
-    ),
-  )
+  if (!c.var.auth) {
+    const db = c.var.db
+    c.set(
+      'auth',
+      createAuth(
+        c.env,
+        new URL(c.req.url).origin,
+        drizzleAdapter(db, { provider: 'sqlite', schema }),
+        guestDataHandoff(db),
+        createDbAuthAccess(db, c.env),
+      ),
+    )
+  }
   await next()
 })
 
@@ -66,7 +68,6 @@ const bootstrappedRoutes = new Hono<AppEnv>()
   })
   .use('/api/auth/*', attachAuth)
   .use('/.well-known/*', attachAuth)
-  .use('/mcp', attachAuth)
   .use('/mcp/*', attachAuth)
   // Better Auth serves sign-in, OAuth 2.1 endpoints, JWKS and the RFC 8414 / RFC 9728 discovery documents.
   .on(['GET', 'POST'], ['/api/auth/*', '/.well-known/*'], (c) => c.var.auth.handler(c.req.raw))

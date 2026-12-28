@@ -4,12 +4,10 @@ import { currentLocale, m } from './i18n'
 
 export const REQUEST_TIMEOUT_MS = 15_000
 
-const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 409, 422, 429])
-
-/** Skip retrying deterministic 4xx API errors; retry network and 5xx failures once. */
+/** Skip retrying deterministic 4xx API errors; retry 408, 5xx, and network failures once. */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (failureCount >= 1) return false
-  if (error instanceof ApiError && NON_RETRYABLE_STATUSES.has(error.status)) return false
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) return false
   return true
 }
 
