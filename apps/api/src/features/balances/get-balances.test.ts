@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { openTestDb } from '../../test/fake-d1.ts'
+import '../../test/ts-imports.ts'
+import { computeBalancesAt } from './compute-balances.ts'
+
+const { createDb } = await import('../../db.ts')
+const { getBalances, getLedger } = await import('./get-balances.ts')
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const USER_ID = 'user-diff'
+const OTHER_USER = 'user-other'
+const BASE = Date.UTC(2026, 0, 1)
+const DAY = 86_400_000
+
+function seedRandomizedLedger(seed: number) {
+  const rand = mulberry32(seed)
+  const { sqlite, d1 } = openTestDb()
+  sqlite.exec('BEGIN')
+  sqlite.prepare(`insert into user (id, name, email, email_verified, created_at, updated_at) values (?, 'A', 'a@t.co', 1, 0, 0), (?, 'B', 'b@t.co', 1, 0, 0)`).run(USER_ID, OTHER_USER)
+  sqlite.prepare(`insert into category (id, user_id, name, kind, created_at) values ('c-exp', ?, 'E', 'expense', 0), ('c-inc', ?, 'I', 'income', 0), ('o-exp', ?, 'E', 'expense', 0)`).run(USER_ID, USER_ID, OTHER_USER)
+  sqlite.prepare(`insert into bank (id, user_id, name, created_at) values ('b1', ?, 'Bank 1', 0), ('ob1', ?, 'Other', 0)`).run(USER_ID, OTHER_USER)
+  sqlite.prepare(`insert into bank_account (id, user_id, bank_id, name, created_at) values ('ba1', ?, 'b1', 'Acc 1', 0), ('oba1', ?, 'ob1', 'OAcc', 0)`).run(USER_ID, OTHER_USER)
+  sqlite.prepare(`insert into product (id, user_id, bank_account_id, type, name, currency, annual_rate_bps, yield_payout, created_at) values
+    ('p1', ?, 'ba1', 'savings', 'Savings', 'COP', 900, 'monthly', 0),
+    ('p2', ?, 'ba1', 'checking', 'Pocket', 'COP', null, null, 1),
+    ('p3', ?, 'ba1', 'savings', 'USD Account', 'USD', 400, 'daily', 2),
+    ('op1', ?, 'oba1', 'savings', 'Other', 'COP', null, null, 0)`).run(USER_ID, USER_ID, USER_ID, OTHER_USER)
+  sqlite.prepare(`insert into cash_wallet (id, user_id, name, currency, created_at) values ('w1', ?, 'Wallet COP', 'COP', 0), ('w2', ?, 'Wallet USD', 'USD', 1)`).run(USER_ID, USER_ID)
+  sqlite.prepare(`insert into card (id, user_id, product_id, kind, name, credit_limit_cents, created_at) values
+    ('debit-1', ?, 'p1', 'debit', 'Debit 1', null, 0),
+    ('cc-cop', ?, 'p1', 'credit', 'Visa COP', 5_000_000, 1),
+    ('cc-usd', ?, 'p3', 'credit', 'Amex USD', 100_000, 2)`).run(USER_ID, USER_ID, USER_ID)
+
+  // Noise row for another user to verify ownership isolation on every SQL query.
+  sqlite.prepare(`insert into "transaction" (id, user_id, type, amount_cents, currency, product_id, category_id, occurred_at) values ('otx-1', ?, 'income', 999999, 'COP', 'op1', 'o-exp', ?)`).run(OTHER_USER, BASE)
+
+  const pickTxSource = () => {
+    const r = rand()
+    if (r < 0.25) return { p: 'p1', w: null, c: null, cur: 'COP' }
+    if (r < 0.4) return { p: 'p2', w: null, c: null, cur: 'COP' }
+    if (r < 0.5) return { p: 'p3', w: null, c: null, cur: 'USD' }
+    if (r < 0.6) return { p: null, w: 'w1', c: null, cur: 'COP' }
+    if (r < 0.68) return { p: null, w: 'w2', c: null, cur: 'USD' }
+    if (r < 0.76) return { p: null, w: null, c: 'debit-1', cur: 'COP' }
+    if (r < 0.84) return { p: null, w: null, c: 'cc-cop', cur: 'COP' }
+    if (r < 0.92) return { p: null, w: null, c: 'cc-cop', cur: rand() < 0.7 ? 'USD' : 'EUR' }
+    return { p: null, w: null, c: 'cc-usd', cur: rand() < 0.6 ? 'USD' : 'COP' }
+  }
+  const cardCur = (id: string) => (id === 'cc-cop' ? 'COP' : 'USD')
+
+  const insTx = sqlite.prepare(`insert into "transaction" (id, user_id, type, amount_cents, currency, primary_amount_cents, product_id, cash_wallet_id, card_id, category_id, occurred_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  for (let i = 0; i < 40; i++) {
+    const s = pickTxSource()
+    const isInc = rand() < 0.3
+    // Deliberately reuse a few timestamps to stress tie-breaking and rank ordering.
+    const day = Math.floor(rand() * 20)
+    const amt = 1 + Math.floor(rand() * 500)
+    const foreign = (s.c === 'cc-cop' || s.c === 'cc-usd') && s.cur !== cardCur(s.c)
+    const primary = foreign ? (rand() < 0.1 ? null : amt * (20 + Math.floor(rand() * 25))) : null
+    insTx.run(`tx-${i}`, USER_ID, isInc ? 'income' : 'expense', amt, s.cur, primary, s.p, s.w, s.c, isInc ? 'c-inc' : 'c-exp', BASE + day * DAY)
+  }
+
+  const insTr = sqlite.prepare(`insert into transfer (id, user_id, from_product_id, from_cash_wallet_id, to_product_id, to_cash_wallet_id, to_card_id, sent_amount_cents, sent_currency, received_amount_cents, received_currency, cost_basis_cents, fee_cents, sent_at, received_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  const transferIds: string[] = []
+  for (let i = 0; i < 18; i++) {
+    const id = `tr-${i}`
+    transferIds.push(id)
+    const fromR = rand()
+    const fromP = fromR < 0.4 ? 'p1' : fromR < 0.65 ? 'p2' : fromR < 0.8 ? 'p3' : null
+    const fromW = fromP ? null : fromR < 0.9 ? 'w1' : 'w2'
+    const sentCur = fromP === 'p3' || fromW === 'w2' ? 'USD' : 'COP'
+
+    const toR = rand()
+    let toP: string | null = null, toW: string | null = null, toC: string | null = null, recvCur = 'COP'
+    if (toR < 0.25) { toP = 'p1'; recvCur = 'COP' }
+    else if (toR < 0.42) { toP = 'p2'; recvCur = 'COP' }
+    else if (toR < 0.55) { toP = 'p3'; recvCur = 'USD' }
+    else if (toR < 0.68) { toW = 'w1'; recvCur = 'COP' }
+    else if (toR < 0.78) { toC = 'cc-cop'; recvCur = rand() < 0.5 ? 'COP' : rand() < 0.75 ? 'USD' : 'EUR' }
+    else { toC = 'cc-usd'; recvCur = rand() < 0.5 ? 'USD' : 'COP' }
+
+    const sentDay = Math.floor(rand() * 24)
+    const r = rand()
+    // Mix in-transit (null), future receipt, reversed (receivedAt < sentAt), same-day, and normal.
+    const recvAt =
+      r < 0.15 ? null
+        : r < 0.4 ? BASE + Math.max(0, sentDay - 1 - Math.floor(rand() * 6)) * DAY
+          : r < 0.6 ? BASE + sentDay * DAY
+            : BASE + (sentDay + 1 + Math.floor(rand() * 5)) * DAY
+    const recvAmt = 1 + Math.floor(rand() * 300)
+    const sentAmt = sentCur === recvCur ? recvAmt : Math.max(1, Math.floor(recvAmt * (0.8 + rand() * 0.4)))
+    const foreign = toC !== null && recvCur !== cardCur(toC)
+    const basis = foreign ? (rand() < 0.1 ? null : recvAmt * (20 + Math.floor(rand() * 20))) : null
+    const fee = rand() < 0.3 ? Math.floor(rand() * 50) : null
+    insTr.run(id, USER_ID, fromP, fromW, toP, toW, toC, sentAmt, sentCur, recvAmt, recvCur, basis, fee, BASE + sentDay * DAY, recvAt)
+  }
+
+  const insAdj = sqlite.prepare(`insert into balance_adjustment (id, user_id, product_id, cash_wallet_id, card_id, currency, observed_balance_cents, delta_cents, adjusted_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  for (let i = 0; i < 10; i++) {
+    const s = pickTxSource()
+    const day = Math.floor(rand() * 24)
+    insAdj.run(`adj-${i}`, USER_ID, s.p, s.w, s.c, s.cur, Math.floor(rand() * 1200) - 400, Math.floor(rand() * 500) - 250, BASE + day * DAY)
+  }
+  sqlite.exec('COMMIT')
+  return { sqlite, d1, transferIds }
+}
+
+const normalizeDebtOrder = (balances: Awaited<ReturnType<typeof getBalances>>) => ({
+  ...balances,
+  creditCards: balances.creditCards.map((c) => ({
+    ...c,
+    debts: [...c.debts].sort((a, b) => a.currency.localeCompare(b.currency)),
+  })),
+})
+
+test('getBalances SQL aggregation matches computeBalancesAt to the exact cent across 150 randomized ledgers', async () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const { d1, transferIds } = seedRandomizedLedger(seed)
+    const db = createDb(d1)
+    const now = new Date(BASE + (12 + (seed % 10)) * DAY)
+    const excludeId = seed % 3 === 0 ? transferIds[seed % transferIds.length] : undefined
+    const expected = computeBalancesAt({ ...(await getLedger(db, USER_ID, excludeId)), at: now })
+    const actual = await getBalances(db, USER_ID, excludeId, now)
+    // Two transfers on the same card at the exact same receivedAt millisecond have no defined SQL order;
+    // every balance, debt cent, cost basis, credit limit, available amount, and inTransit order must match exactly.
+    assert.deepStrictEqual(normalizeDebtOrder(actual), normalizeDebtOrder(expected), `mismatch on seed ${seed} (exclude=${excludeId ?? 'none'})`)
+  }
+})
+
+test('getBalances handles empty user, simultaneous observed adjustments, zero-crossing foreign card debt, and ID reuse across tables', async () => {
+  // Empty user
+  {
+    const { sqlite, d1 } = openTestDb()
+    sqlite.prepare(`insert into user (id, name, email, email_verified, created_at, updated_at) values (?, 'E', 'e@t.co', 1, 0, 0)`).run(USER_ID)
+    const db = createDb(d1)
+    assert.deepStrictEqual(await getBalances(db, USER_ID, undefined, new Date(BASE)), {
+      accounts: [],
+      creditCards: [],
+      inTransit: [],
+    })
+  }
+
+  // Same ID 'shared' used as product, cash_wallet, and credit card + simultaneous observed adjustments + zero-crossing foreign debt
+  {
+    const { sqlite, d1 } = openTestDb()
+    sqlite.exec(`
+      insert into user (id, name, email, email_verified, created_at, updated_at) values ('user-diff', 'A', 'a@t.co', 1, 0, 0);
+      insert into category (id, user_id, name, kind, created_at) values ('c-exp', 'user-diff', 'E', 'expense', 0), ('c-inc', 'user-diff', 'I', 'income', 0);
+      insert into bank (id, user_id, name, created_at) values ('b1', 'user-diff', 'B', 0);
+      insert into bank_account (id, user_id, bank_id, name, created_at) values ('ba1', 'user-diff', 'b1', 'A', 0);
+      insert into product (id, user_id, bank_account_id, type, name, currency, created_at) values ('shared', 'user-diff', 'ba1', 'savings', 'P', 'COP', 0);
+      insert into cash_wallet (id, user_id, name, currency, created_at) values ('shared', 'user-diff', 'W', 'COP', 0);
+      insert into card (id, user_id, product_id, kind, name, credit_limit_cents, created_at) values ('shared', 'user-diff', 'shared', 'credit', 'CC', 1000000, 0);
+      insert into balance_adjustment (id, user_id, product_id, currency, observed_balance_cents, delta_cents, adjusted_at)
+      values ('a1', 'user-diff', 'shared', 'COP', 100, 0, ${BASE + DAY}),
+             ('a2', 'user-diff', 'shared', 'COP', 999, 0, ${BASE + DAY});
+      insert into "transaction" (id, user_id, type, amount_cents, currency, primary_amount_cents, product_id, cash_wallet_id, card_id, category_id, occurred_at)
+      values ('t1', 'user-diff', 'income', 50, 'COP', null, 'shared', null, null, 'c-inc', ${BASE + 2 * DAY}),
+             ('t2', 'user-diff', 'income', 77, 'COP', null, null, 'shared', null, 'c-inc', ${BASE + 2 * DAY}),
+             ('t3', 'user-diff', 'expense', 100, 'USD', 400000, null, null, 'shared', 'c-exp', ${BASE + DAY}),
+             ('t4', 'user-diff', 'expense', 25, 'USD', 125000, null, null, 'shared', 'c-exp', ${BASE + 3 * DAY});
+      insert into transfer (id, user_id, from_product_id, to_card_id, sent_amount_cents, sent_currency, received_amount_cents, received_currency, cost_basis_cents, sent_at, received_at)
+      values ('tr1', 'user-diff', 'shared', 'shared', 390000, 'COP', 100, 'USD', 390000, ${BASE + 2 * DAY}, ${BASE + 2 * DAY});
+    `)
+    const db = createDb(d1)
+    const now = new Date(BASE + 10 * DAY)
+    const expected = computeBalancesAt({ ...(await getLedger(db, USER_ID)), at: now })
+    const actual = await getBalances(db, USER_ID, undefined, now)
+    assert.deepStrictEqual(actual, expected)
+    // Product 'shared': 999 (winning observed adjustment at tie) + 50 - 390000 = -388951.
+    assert.equal(actual.accounts.find((a) => a.ref.type === 'product')!.balanceCents, -388_951)
+    // Cash wallet 'shared': 77 (unaffected by product's adjustment!).
+    assert.equal(actual.accounts.find((a) => a.ref.type === 'cash_wallet')!.balanceCents, 77)
+    // Foreign USD debt reset cleanly at t=2d when paid off (100 - 100 = 0), so t4 keeps only 25 USD / 125000 COP.
+    assert.deepStrictEqual(actual.creditCards[0]!.debts, [{ currency: 'USD', amountCents: 25, costBasisCents: 125_000 }])
+  }
+})

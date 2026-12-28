@@ -1,5 +1,6 @@
 import { sourceKey } from '../../shared/source-key.ts'
 import type { SourceRef } from '../accounts/source'
+import { classifyReversedTransfers } from './reversed-transfers.ts'
 
 function adjustmentBasis(delta: number, units: number, basis: number): number {
   const divisor = BigInt(Math.abs(units))
@@ -122,7 +123,12 @@ const sortMovements = (ledger: Ledger): Movement[] =>
     ...ledger.adjustments.map((row): Movement => ({ at: row.adjustedAt.getTime(), rank: 1, kind: 'adjustment', row })),
   ].sort((a, b) => a.at - b.at || a.rank - b.rank)
 
-function createReplay(ledger: Ledger, movements = sortMovements(ledger), historicalAt?: number) {
+function createReplay(
+  ledger: Ledger,
+  movements = sortMovements(ledger),
+  historicalAt?: number,
+  safeDeferred?: Set<number>,
+) {
   type PendingSend = { order: number; amountCents: number }
   type PendingCurrency = { amountCents: number | null; sends: Map<number, PendingSend> }
   const deltas = new Map<Ledger['adjustments'][number], number>()
@@ -145,6 +151,20 @@ function createReplay(ledger: Ledger, movements = sortMovements(ledger), histori
     if (row.cashWalletId) return { type: 'cash_wallet', id: row.cashWalletId }
     const owner = cards.get(row.cardId!)
     return owner?.kind === 'debit' ? { type: 'product', id: owner.productId } : null
+  }
+
+  const applyReceipt = (t: Ledger['transfers'][number], index: number) => {
+    const pending = inTransit.get(t.sentCurrency)
+    if (pending?.sends.delete(index)) {
+      if (pending.amountCents !== null) pending.amountCents -= t.sentAmountCents
+      if (pending.sends.size === 0) inTransit.delete(t.sentCurrency)
+    }
+    if (t.toCardId) addDebt(t.toCardId, t.receivedCurrency, -t.receivedAmountCents, -(t.costBasisCents ?? 0))
+    else
+      addBalance(
+        t.toProductId ? { type: 'product', id: t.toProductId } : { type: 'cash_wallet', id: t.toCashWalletId! },
+        t.receivedAmountCents,
+      )
   }
 
   let next = 0
@@ -178,6 +198,13 @@ function createReplay(ledger: Ledger, movements = sortMovements(ledger), histori
           }
           pending.sends.set(movement.index, { order, amountCents: t.sentAmountCents })
           inTransit.set(t.sentCurrency, pending)
+        } else if (
+          historicalAt !== undefined &&
+          t.receivedAt.getTime() < movement.at &&
+          movement.at > historicalAt &&
+          safeDeferred?.has(movement.index)
+        ) {
+          applyReceipt(t, movement.index)
         }
         break
       }
@@ -185,17 +212,7 @@ function createReplay(ledger: Ledger, movements = sortMovements(ledger), histori
         const t = movement.row
         const sentAt = t.sentAt.getTime()
         if (historicalAt !== undefined && sentAt > movement.at && sentAt > historicalAt) break
-        const pending = inTransit.get(t.sentCurrency)
-        if (pending?.sends.delete(movement.index)) {
-          if (pending.amountCents !== null) pending.amountCents -= t.sentAmountCents
-          if (pending.sends.size === 0) inTransit.delete(t.sentCurrency)
-        }
-        if (t.toCardId) addDebt(t.toCardId, t.receivedCurrency, -t.receivedAmountCents, -(t.costBasisCents ?? 0))
-        else
-          addBalance(
-            t.toProductId ? { type: 'product', id: t.toProductId } : { type: 'cash_wallet', id: t.toCashWalletId! },
-            t.receivedAmountCents,
-          )
+        applyReceipt(t, movement.index)
         break
       }
       case 'adjustment': {
@@ -313,18 +330,16 @@ export function computeBalancesAt(ledger: LedgerPoint): Balances {
 export function computeBalanceSeries(ledger: Ledger, dates: readonly Date[]): Balances[] {
   if (dates.length === 0) return []
   const movements = sortMovements(ledger)
-  const reversedSends = movements.flatMap((m) =>
-    m.kind === 'transferSent' && m.row.receivedAt && m.row.receivedAt < m.row.sentAt ? [m.at] : [],
-  )
-  let nextReversed = 0
-  let replay = createReplay(ledger, movements, -Infinity)
+  const { safeDeferred, restartSends } = classifyReversedTransfers(ledger, movements)
+  let nextRestart = 0
+  let replay = createReplay(ledger, movements, -Infinity, safeDeferred)
   return dates.map((date) => {
     const at = date.getTime()
-    // Editing a sent date can put it after receipt. Once eligible, that receipt can change an
-    // earlier adjustment. Restart from the already-sorted movements only at such cutoffs.
-    if (nextReversed < reversedSends.length && reversedSends[nextReversed]! <= at) {
-      while (nextReversed < reversedSends.length && reversedSends[nextReversed]! <= at) nextReversed++
-      replay = createReplay(ledger, movements, at)
+    // Only restart when a reversed transfer's receipt actually straddles an observed adjustment
+    // (or another movement on a foreign credit card debt); otherwise apply it inline at send time.
+    if (nextRestart < restartSends.length && restartSends[nextRestart]! <= at) {
+      while (nextRestart < restartSends.length && restartSends[nextRestart]! <= at) nextRestart++
+      replay = createReplay(ledger, movements, at, safeDeferred)
     }
     replay.advanceTo(at)
     return replay.snapshot()
