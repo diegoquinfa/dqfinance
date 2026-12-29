@@ -54,3 +54,18 @@ test('an ordinary expense costs everything in the month it happened', () => {
   assert.equal(shareInMonth(600000, null, 0), 600000)
   assert.equal(shareInMonth(600000, null, 1), 0)
 })
+
+test('shareInMonth matches installmentShares for remainders, single-month, and large counts', () => {
+  assert.equal(shareInMonth(100, 3, 0), 34)
+  assert.equal(shareInMonth(100, 3, 1), 33)
+  assert.equal(shareInMonth(100, 3, 2), 33)
+  assert.equal(shareInMonth(100, 3, 3), 0)
+  assert.equal(shareInMonth(100, 1, 0), 100)
+  assert.equal(shareInMonth(100, 1, 1), 0)
+  assert.equal(shareInMonth(1000, 0, 0), 1000)
+  assert.equal(shareInMonth(1000, 0, 1), 0)
+  const big = installmentShares(1_000_007, 120)
+  for (let i = -1; i <= 120; i++) {
+    assert.equal(shareInMonth(1_000_007, 120, i), big[i] ?? 0)
+  }
+})

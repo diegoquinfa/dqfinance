@@ -2,13 +2,53 @@ import { todayIn } from '../../shared/dates.ts'
 import { fromCents } from '../../shared/money.ts'
 import { nextDueDate, type Frequency } from '../recurring-expenses/next-due-date.ts'
 
-/** A calendar date `days` away, YYYY-MM-DD. */
-export const shiftDay = (day: string, days: number) => {
-  const [year, month, date] = day.split('-').map(Number) as [number, number, number]
+const MS_PER_DAY = 86_400_000
+
+const parseDay = (day: string): [number, number, number] => [
+  Number(day.slice(0, 4)),
+  Number(day.slice(5, 7)),
+  Number(day.slice(8, 10)),
+]
+
+const utcDate = (year: number, monthIndex: number, day: number) => {
   // Date.UTC maps the years 0-99 onto 1900-1999, so the year is set after the date is built.
   const shifted = new Date(0)
-  shifted.setUTCFullYear(year, month - 1, date + days)
-  return shifted.toISOString().slice(0, 10)
+  shifted.setUTCFullYear(year, monthIndex, day)
+  return shifted
+}
+
+/** A calendar date `days` away, YYYY-MM-DD. */
+export const shiftDay = (day: string, days: number) => {
+  const [year, month, date] = parseDay(day)
+  return utcDate(year, month - 1, date + days).toISOString().slice(0, 10)
+}
+
+/** The first due date of a recurring item on or after `target`, in O(1) without walking missed cycles. */
+export function firstDueOnOrAfter(
+  item: { startsOn: string; nextDueOn: string; frequency: Frequency },
+  target: string,
+): string {
+  if (item.nextDueOn >= target) return item.nextDueOn
+  const [ny, nm, nd] = parseDay(item.nextDueOn)
+  const [ty, tm, td] = parseDay(target)
+  if (item.frequency === 'weekly') {
+    const start = utcDate(ny, nm - 1, nd)
+    const diffDays = Math.round((utcDate(ty, tm - 1, td).getTime() - start.getTime()) / MS_PER_DAY)
+    start.setUTCDate(start.getUTCDate() + Math.ceil(diffDays / 7) * 7)
+    return start.toISOString().slice(0, 10)
+  }
+  const anchorDay = Number(item.startsOn.slice(8, 10))
+  const step = item.frequency === 'monthly' ? 1 : 12
+  const monthDiff = (ty - ny) * 12 + (tm - nm)
+  const k = Math.max(1, Math.ceil(monthDiff / step))
+  const clamp = (cycles: number) => {
+    const shifted = utcDate(ny, nm - 1 + cycles * step, 1)
+    const lastDay = utcDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0).getUTCDate()
+    shifted.setUTCDate(Math.min(anchorDay, lastDay))
+    return shifted.toISOString().slice(0, 10)
+  }
+  const candidate = clamp(k)
+  return candidate >= target ? candidate : clamp(k + 1)
 }
 
 export type CalendarMovementRow = {
@@ -66,8 +106,12 @@ export function projectDueDates(
   // none repeats, as safe to spend and the forecast count it.
   const owedToday = item.nextDueOn < today && from <= today && today < to
   if (owedToday) days.push(today)
-  for (let day = item.nextDueOn; day < to; day = nextDueDate(item.startsOn, day, item.frequency)) {
-    if (day >= from && !(owedToday && day < today)) days.push(day)
+  const startTarget = owedToday ? today : from
+  for (let day = firstDueOnOrAfter(item, startTarget); day < to; ) {
+    days.push(day)
+    const next = nextDueDate(item.startsOn, day, item.frequency)
+    if (next <= day) break
+    day = next
   }
   return days
 }

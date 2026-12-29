@@ -6,22 +6,59 @@
  * has to be turned into an instant before it can be compared.
  */
 
+const wallFormats = new Map<string, Intl.DateTimeFormat>()
+
+const wallFormat = (timeZone: string) => {
+  let format = wallFormats.get(timeZone)
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+    wallFormats.set(timeZone, format)
+  }
+  return format
+}
+
 /** The zone's wall clock date and its offset from UTC at that instant, in milliseconds. */
-const wallAt = (timeZone: string, instant: Date) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(instant)
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  const part = (type: string) => Number(values[type])
-  const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
-  return { day: `${values.year}-${values.month}-${values.day}`, offset: wall - instant.getTime() }
+export const wallAt = (timeZone: string, instant: Date) => {
+  const parts = wallFormat(timeZone).formatToParts(instant)
+  let year = ''
+  let month = ''
+  let day = ''
+  let hour = 0
+  let minute = 0
+  let second = 0
+  for (const part of parts) {
+    switch (part.type) {
+      case 'year':
+        year = part.value
+        break
+      case 'month':
+        month = part.value
+        break
+      case 'day':
+        day = part.value
+        break
+      case 'hour':
+        hour = Number(part.value)
+        break
+      case 'minute':
+        minute = Number(part.value)
+        break
+      case 'second':
+        second = Number(part.value)
+        break
+    }
+  }
+  const wall = Date.UTC(Number(year), Number(month) - 1, Number(day), hour, minute, second)
+  return { day: `${year}-${month}-${day}`, offset: wall - instant.getTime() }
 }
 
 /**
