@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { formatDate } from '#/shared/dates'
 import { m } from '#/shared/i18n'
 import { formatSignedAmount } from '#/shared/money'
@@ -103,8 +103,8 @@ export function ContactRow({
   listSearch?: { kind?: 'all' | 'person' | 'business'; search?: string }
   /** The comparison: this row adds itself to the chart and takes itself out of it. */
   compare?: { selected: boolean; onToggle: () => void }
-  onRename: (contact: Counterparty) => void
-  onDelete: (contact: Counterparty) => void
+  onRename: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
+  onDelete: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
 }) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-4">
@@ -162,12 +162,36 @@ function ContactMenu({
   onDelete,
 }: {
   contact: Counterparty
-  onRename: (contact: Counterparty) => void
-  onDelete: (contact: Counterparty) => void
+  onRename: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
+  onDelete: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
 }) {
   const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef(false)
+  const openingDialogRef = useRef(false)
+
+  // Wait until the unmounted menu clears its aria-hidden lock before returning focus.
+  useEffect(() => {
+    if (!open && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      if (triggerRef.current?.isConnected) triggerRef.current.focus()
+    }
+  }, [open])
+
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      if (openingDialogRef.current) {
+        openingDialogRef.current = false
+      } else {
+        restoreFocusRef.current = true
+      }
+    }
+    setOpen(next)
+  }
+
   const trigger = (
     <Button
+      ref={triggerRef}
       variant="link"
       aria-haspopup="menu"
       aria-expanded={open}
@@ -192,11 +216,24 @@ function ContactMenu({
   if (!open) return trigger
 
   return (
-    <DropdownMenu open onOpenChange={setOpen}>
+    <DropdownMenu open onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => onRename(contact)}>{m.contacts_rename()}</DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={() => onDelete(contact)}>
+        <DropdownMenuItem
+          onSelect={() => {
+            openingDialogRef.current = true
+            onRename(contact, triggerRef)
+          }}
+        >
+          {m.contacts_rename()}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => {
+            openingDialogRef.current = true
+            onDelete(contact, triggerRef)
+          }}
+        >
           {m.action_delete()}
         </DropdownMenuItem>
       </DropdownMenuContent>

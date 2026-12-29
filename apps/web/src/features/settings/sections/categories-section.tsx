@@ -1,5 +1,5 @@
 import { CATEGORY_ICONS, type CategoryIcon, type PaletteColor } from '@dqfinance/api/appearance'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GitMerge, Pencil, Trash2 } from 'lucide-react'
 import {
   useCreateCategory,
@@ -340,9 +340,9 @@ function CategoryRow({
 }: {
   category: Category
   canMerge: boolean
-  onEdit: (category: Category) => void
-  onMerge: (category: Category) => void
-  onDelete: (category: Category) => void
+  onEdit: (category: Category, trigger: HTMLButtonElement) => void
+  onMerge: (category: Category, trigger: HTMLButtonElement) => void
+  onDelete: (category: Category, trigger: HTMLButtonElement) => void
 }) {
   return (
     <li className="flex items-center justify-between gap-3 py-3">
@@ -351,15 +351,20 @@ function CategoryRow({
         <span className="truncate text-ink">{category.name}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1">
-        <Button variant="ghost" size="icon-sm" onClick={() => onEdit(category)}>
+        <Button variant="ghost" size="icon-sm" onClick={(event) => onEdit(category, event.currentTarget)}>
           <Pencil aria-hidden />
           <span className="sr-only">{`${m.action_edit()}: ${category.name}`}</span>
         </Button>
-        <Button variant="ghost" size="icon-sm" disabled={!canMerge} onClick={() => onMerge(category)}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={!canMerge}
+          onClick={(event) => onMerge(category, event.currentTarget)}
+        >
           <GitMerge aria-hidden />
           <span className="sr-only">{`${m.category_merge()}: ${category.name}`}</span>
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => onDelete(category)}>
+        <Button variant="ghost" size="icon-sm" onClick={(event) => onDelete(category, event.currentTarget)}>
           <Trash2 aria-hidden />
           <span className="sr-only">{`${m.action_delete()}: ${category.name}`}</span>
         </Button>
@@ -373,6 +378,29 @@ export function CategoriesSection({ categories }: { categories: { data?: Categor
   const [editing, setEditing] = useState<Category | null>(null)
   const [merging, setMerging] = useState<Category | null>(null)
   const [deleting, setDeleting] = useState<Category | null>(null)
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const restoreFocusRef = useRef(false)
+  const dialogOpen = Boolean(editing || merging || deleting)
+
+  // Wait until the unmounted dialog clears its aria-hidden lock before returning focus.
+  useEffect(() => {
+    if (!dialogOpen && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      const trigger = lastTriggerRef.current
+      lastTriggerRef.current = null
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus()
+    }
+  }, [dialogOpen])
+
+  function openDialog(
+    setter: (category: Category | null) => void,
+    category: Category,
+    trigger: HTMLButtonElement,
+  ) {
+    lastTriggerRef.current = trigger
+    restoreFocusRef.current = true
+    setter(category)
+  }
 
   const grouped: Record<'expense' | 'income', Category[]> = { expense: [], income: [] }
   for (const category of categories.data ?? []) {
@@ -409,9 +437,9 @@ export function CategoriesSection({ categories }: { categories: { data?: Categor
                       key={category.id}
                       category={category}
                       canMerge={canMerge}
-                      onEdit={setEditing}
-                      onMerge={setMerging}
-                      onDelete={setDeleting}
+                      onEdit={(item, trigger) => openDialog(setEditing, item, trigger)}
+                      onMerge={(item, trigger) => openDialog(setMerging, item, trigger)}
+                      onDelete={(item, trigger) => openDialog(setDeleting, item, trigger)}
                     />
                   ))}
                 </ul>

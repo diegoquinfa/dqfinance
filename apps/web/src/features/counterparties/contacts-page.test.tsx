@@ -104,4 +104,41 @@ describe('ContactsPage lifted row dialogs', () => {
     })
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   })
+
+  it('restores focus to the menu button when closing the menu without opening a dialog', async () => {
+    renderPage()
+    const trigger = await screen.findByRole('button', { name: `${m.contacts_menu()} Alice` })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const menu = await screen.findByRole('menu')
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    const remounted = screen.getByRole('button', { name: `${m.contacts_menu()} Alice` })
+    await waitFor(() => expect(document.activeElement).toBe(remounted))
+  })
+
+  it('restores focus to the initiating row menu button after cancelling rename and delete dialogs', async () => {
+    renderPage()
+    const aliceBtn = await screen.findByRole('button', { name: `${m.contacts_menu()} Alice` })
+    aliceBtn.focus()
+    fireEvent.click(aliceBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.contacts_rename() }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: m.action_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: `${m.contacts_menu()} Alice` })),
+    )
+
+    const acmeBtn = screen.getByRole('button', { name: `${m.contacts_menu()} Acme` })
+    acmeBtn.focus()
+    fireEvent.click(acmeBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.action_delete() }))
+    await screen.findByRole('alertdialog')
+    fireEvent.click(screen.getByRole('button', { name: m.action_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: `${m.contacts_menu()} Acme` })),
+    )
+  })
 })

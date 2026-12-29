@@ -104,4 +104,55 @@ describe('CategoriesSection lifted dialogs and single-pass grouping', () => {
       expect(options).not.toContain('Salary')
     })
   })
+
+  it('restores focus to the initiating button after closing edit, merge, and delete dialogs', async () => {
+    renderSection()
+
+    const editBtn = screen.getByRole('button', { name: `${m.action_edit()}: Food` })
+    editBtn.focus()
+    fireEvent.click(editBtn)
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: m.action_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(editBtn))
+
+    const mergeBtn = screen.getByRole('button', { name: `${m.category_merge()}: Travel` })
+    mergeBtn.focus()
+    fireEvent.click(mergeBtn)
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: m.action_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(mergeBtn))
+
+    const deleteBtn = screen.getByRole('button', { name: `${m.action_delete()}: Food` })
+    deleteBtn.focus()
+    fireEvent.click(deleteBtn)
+    await screen.findByRole('alertdialog')
+    fireEvent.click(screen.getByRole('button', { name: m.action_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(deleteBtn))
+  })
+
+  it('skips focus restoration gracefully when the deleted row unmounts', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <CategoriesSection categories={{ data: sampleCategories, isPending: false }} />
+      </QueryClientProvider>,
+    )
+
+    const deleteBtn = screen.getByRole('button', { name: `${m.action_delete()}: Food` })
+    fireEvent.click(deleteBtn)
+    const dialog = await screen.findByRole('alertdialog')
+    const confirm = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === m.action_delete())!
+    fireEvent.click(confirm)
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    rerender(
+      <QueryClientProvider client={client}>
+        <CategoriesSection categories={{ data: sampleCategories.slice(1), isPending: false }} />
+      </QueryClientProvider>,
+    )
+    expect(screen.queryByText('Food')).toBeNull()
+  })
 })
