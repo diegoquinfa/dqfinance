@@ -66,3 +66,10 @@ test('a range without bounds is open', () => {
   assert.equal(range.start, null)
   assert.equal(range.end, null)
 })
+
+test('startOfDayIn reuses one formatter per timezone', (t) => {
+  const constructor = t.mock.method(Intl, 'DateTimeFormat')
+  assert.equal(startOfDayIn('Europe/Berlin', '2026-03-29').toISOString(), '2026-03-28T23:00:00.000Z')
+  assert.equal(startOfDayIn('Europe/Berlin', '2026-10-25').toISOString(), '2026-10-24T22:00:00.000Z')
+  assert.equal(constructor.mock.callCount(), 1)
+})

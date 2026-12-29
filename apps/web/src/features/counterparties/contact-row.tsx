@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { formatDate } from '#/shared/dates'
 import { m } from '#/shared/i18n'
 import { formatSignedAmount } from '#/shared/money'
@@ -94,6 +94,8 @@ export function ContactRow({
   primaryCurrency,
   listSearch,
   compare,
+  onRename,
+  onDelete,
 }: {
   contact: Counterparty
   primaryCurrency?: string
@@ -101,6 +103,8 @@ export function ContactRow({
   listSearch?: { kind?: 'all' | 'person' | 'business'; search?: string }
   /** The comparison: this row adds itself to the chart and takes itself out of it. */
   compare?: { selected: boolean; onToggle: () => void }
+  onRename: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
+  onDelete: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
 }) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-4">
@@ -145,42 +149,100 @@ export function ContactRow({
             <span className="sr-only"> {contact.name}</span>
           </Button>
         )}
-        <ContactMenu contact={contact} />
+        <ContactMenu contact={contact} onRename={onRename} onDelete={onDelete} />
       </div>
     </li>
   )
 }
 
-/** The row menu: rename the contact or delete it. */
-function ContactMenu({ contact }: { contact: Counterparty }) {
-  const [renaming, setRenaming] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+/** The row menu: mounts the Radix menu only when opened so long lists stay light. */
+function ContactMenu({
+  contact,
+  onRename,
+  onDelete,
+}: {
+  contact: Counterparty
+  onRename: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
+  onDelete: (contact: Counterparty, triggerRef: RefObject<HTMLButtonElement | null>) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef(false)
+  const openingDialogRef = useRef(false)
+
+  // Wait until the unmounted menu clears its aria-hidden lock before returning focus.
+  useEffect(() => {
+    if (!open && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      if (triggerRef.current?.isConnected) triggerRef.current.focus()
+    }
+  }, [open])
+
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      if (openingDialogRef.current) {
+        openingDialogRef.current = false
+      } else {
+        restoreFocusRef.current = true
+      }
+    }
+    setOpen(next)
+  }
+
+  const trigger = (
+    <Button
+      ref={triggerRef}
+      variant="link"
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onClick={open ? undefined : () => setOpen(true)}
+      onKeyDown={
+        open
+          ? undefined
+          : (event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setOpen(true)
+              }
+            }
+      }
+    >
+      {m.contacts_menu()}
+      {/* Every row has the same visible word, so the name tells them apart when read aloud. */}
+      <span className="sr-only"> {contact.name}</span>
+      <ChevronDown aria-hidden />
+    </Button>
+  )
+  if (!open) return trigger
+
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="link">
-            {m.contacts_menu()}
-            {/* Every row has the same visible word, so the name tells them apart when read aloud. */}
-            <span className="sr-only"> {contact.name}</span>
-            <ChevronDown aria-hidden />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setRenaming(true)}>{m.contacts_rename()}</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
-            {m.action_delete()}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <RenameContactDialog contact={contact} open={renaming} onOpenChange={setRenaming} />
-      <DeleteContactDialog contact={contact} open={deleting} onOpenChange={setDeleting} />
-    </>
+    <DropdownMenu open onOpenChange={handleOpenChange}>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          onSelect={() => {
+            openingDialogRef.current = true
+            onRename(contact, triggerRef)
+          }}
+        >
+          {m.contacts_rename()}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => {
+            openingDialogRef.current = true
+            onDelete(contact, triggerRef)
+          }}
+        >
+          {m.action_delete()}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
 /** The name and the kind of a contact, prefilled. */
-function RenameContactDialog({
+export function RenameContactDialog({
   contact,
   open,
   onOpenChange,
@@ -257,7 +319,7 @@ function RenameContactDialog({
 }
 
 /** Deleting is safe: the movements stay and only lose the name. */
-function DeleteContactDialog({
+export function DeleteContactDialog({
   contact,
   open,
   onOpenChange,

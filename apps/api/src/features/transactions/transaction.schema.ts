@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { check, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { ownerId } from '../auth/owner'
 import { card, cashWallet, product } from '../accounts/account.schema'
@@ -47,5 +48,38 @@ export const transaction = sqliteTable(
     index('transaction_transfer_user_idx').on(table.transferId, table.userId),
     index('transaction_card_user_occurred_idx').on(table.cardId, table.userId, table.occurredAt),
     index('transaction_category_user_occurred_idx').on(table.categoryId, table.userId, table.occurredAt),
+    index('transaction_user_installment_idx')
+      .on(
+        table.userId,
+        table.occurredAt,
+        table.categoryId,
+        table.type,
+        table.currency,
+        table.amountCents,
+        table.primaryAmountCents,
+        table.installmentMonths,
+        table.cardId,
+      )
+      .where(sql`${table.installmentMonths} is not null`),
+    index('transaction_product_user_occurred_idx')
+      .on(table.productId, table.userId, table.occurredAt, table.id)
+      .where(sql`${table.productId} is not null`),
+    index('transaction_wallet_user_occurred_idx')
+      .on(table.cashWalletId, table.userId, table.occurredAt, table.id)
+      .where(sql`${table.cashWalletId} is not null`),
+    index('transaction_user_domestic_summary_idx')
+      .on(
+        table.userId,
+        table.occurredAt,
+        table.type,
+        table.categoryId,
+        table.currency,
+        table.amountCents,
+        table.primaryAmountCents,
+      )
+      .where(sql`${table.primaryAmountCents} is null`),
+    index('transaction_user_foreign_summary_idx')
+      .on(table.userId, table.occurredAt, table.type, table.categoryId, table.cardId, table.currency, table.primaryAmountCents)
+      .where(sql`${table.primaryAmountCents} is not null`),
   ],
 )

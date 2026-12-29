@@ -42,6 +42,8 @@ export const futureShares = (amountCents: number, months: number, elapsedMonths:
  * it happened.
  */
 export const shareInMonth = (amountCents: number, months: number | null, elapsedMonths: number): number => {
-  if (months === null) return elapsedMonths === 0 ? amountCents : 0
-  return installmentShares(amountCents, months)[elapsedMonths] ?? 0
+  if (months === null || months <= 1) return elapsedMonths === 0 ? amountCents : 0
+  if (elapsedMonths < 0 || elapsedMonths >= months) return 0
+  const share = Math.floor(amountCents / months)
+  return elapsedMonths === 0 ? amountCents - share * (months - 1) : share
 }

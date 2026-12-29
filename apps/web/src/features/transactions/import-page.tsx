@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { SourceSelect } from '#/features/accounts/source-select'
 import { useSources } from '#/features/accounts/sources'
@@ -15,7 +15,7 @@ import { ListSkeleton } from '#/shared/ui/list-skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '#/shared/ui/select'
 import { PageHeader, Section, Sections } from '#/shared/ui/page'
 import { Spinner } from '#/shared/ui/spinner'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '#/shared/ui/table'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '#/shared/ui/table'
 import { Textarea } from '#/shared/ui/textarea'
 import { detectColumns, mapRows, parseCsv, type ColumnMap } from './csv'
 import { useImportPreview, useImportTransactions } from './transactions-api'
@@ -59,6 +59,156 @@ function ColumnField({
   )
 }
 
+const PREVIEW_ROW_HEIGHT = 48
+const PREVIEW_VIEWPORT_HEIGHT = 480
+const PREVIEW_OVERSCAN = 10
+const PREVIEW_WINDOW_THRESHOLD = 40
+
+type PreviewRow = NonNullable<ReturnType<typeof useImportPreview>['data']>['rows'][number]
+
+/** Keeps scroll state local so windowing never re-runs CSV parsing, mapping, or duplicate counts. */
+function ImportPreviewTable({ rows, currency }: { rows: PreviewRow[]; currency: string }) {
+  const [startRow, setStartRow] = useState(0)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setStartRow(0)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [rows])
+
+  const windowed = rows.length > PREVIEW_WINDOW_THRESHOLD
+  const visibleCount = Math.ceil(PREVIEW_VIEWPORT_HEIGHT / PREVIEW_ROW_HEIGHT)
+  const maxStart = Math.max(0, rows.length - visibleCount)
+  const clampedStart = windowed ? Math.min(startRow, maxStart) : 0
+  const sliceStart = windowed ? Math.max(0, clampedStart - PREVIEW_OVERSCAN) : 0
+  const sliceEnd = windowed ? Math.min(rows.length, clampedStart + visibleCount + PREVIEW_OVERSCAN) : rows.length
+  const visibleRows = windowed ? rows.slice(sliceStart, sliceEnd) : rows
+  const topSpacer = windowed ? sliceStart * PREVIEW_ROW_HEIGHT : 0
+  const bottomSpacer = windowed ? (rows.length - sliceEnd) * PREVIEW_ROW_HEIGHT : 0
+
+  return (
+    <div
+      ref={scrollRef}
+      className={windowed ? 'max-h-[480px] overflow-auto' : 'relative w-full overflow-x-auto'}
+      data-slot={windowed ? 'table-window' : 'table-container'}
+      onScroll={
+        windowed
+          ? (event) => {
+              const next = Math.floor(event.currentTarget.scrollTop / PREVIEW_ROW_HEIGHT)
+              if (next !== startRow) setStartRow(next)
+            }
+          : undefined
+      }
+    >
+      <table
+        data-slot="table"
+        className={windowed ? 'w-full table-fixed caption-bottom text-sm' : 'w-full caption-bottom text-sm'}
+        aria-label={m.import_preview()}
+        aria-rowcount={windowed ? rows.length + 1 : undefined}
+      >
+        <TableHeader className={windowed ? 'sticky top-0 z-10 bg-canvas' : undefined}>
+          <TableRow className={windowed ? 'h-12' : undefined}>
+            <TableHead className={windowed ? 'w-24 whitespace-nowrap sm:w-28' : undefined}>{m.label_date()}</TableHead>
+            <TableHead>{m.label_title()}</TableHead>
+            <TableHead className={windowed ? 'hidden w-36 whitespace-nowrap sm:table-cell' : 'hidden sm:table-cell'}>
+              {m.label_category()}
+            </TableHead>
+            <TableHead className={windowed ? 'w-24 whitespace-nowrap text-right sm:w-32' : 'text-right'}>
+              {m.label_amount()}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {topSpacer > 0 && (
+            <tr aria-hidden style={{ height: topSpacer }}>
+              <td colSpan={4} className="p-0" />
+            </tr>
+          )}
+          {visibleRows.map((row, offset) => {
+            const index = sliceStart + offset
+            const displayTitle = row.title || row.categoryName
+            const rowClass = [windowed ? 'h-12' : '', row.duplicate ? 'text-muted-foreground' : '']
+              .filter(Boolean)
+              .join(' ')
+            const amountClass = windowed
+              ? row.type === 'income'
+                ? 'h-12 overflow-hidden py-0 text-right font-medium whitespace-nowrap text-income tabular-nums'
+                : 'h-12 overflow-hidden py-0 text-right font-medium whitespace-nowrap tabular-nums'
+              : row.type === 'income'
+                ? 'text-right font-medium text-income tabular-nums'
+                : 'text-right font-medium tabular-nums'
+            return (
+              <TableRow
+                key={index}
+                aria-rowindex={windowed ? index + 2 : undefined}
+                style={windowed ? { height: PREVIEW_ROW_HEIGHT } : undefined}
+                className={rowClass || undefined}
+              >
+                <TableCell
+                  className={
+                    windowed
+                      ? 'label-mono h-12 overflow-hidden py-0 whitespace-nowrap tabular-nums'
+                      : 'label-mono whitespace-nowrap tabular-nums'
+                  }
+                >
+                  <time dateTime={row.occurredAt}>{formatDay(row.occurredAt.slice(0, 10))}</time>
+                </TableCell>
+                <TableCell
+                  title={windowed ? displayTitle : undefined}
+                  className={
+                    windowed ? 'h-12 max-w-[16rem] overflow-hidden py-0 whitespace-nowrap text-ink' : 'text-ink'
+                  }
+                >
+                  <span
+                    className={
+                      windowed
+                        ? 'flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden'
+                        : 'flex flex-wrap items-center gap-2'
+                    }
+                  >
+                    <span className={windowed ? 'min-w-0 flex-1 truncate' : undefined}>{displayTitle}</span>
+                    {row.duplicate && <Badge variant="outline">{m.import_duplicate()}</Badge>}
+                    {row.possibleDuplicate && <Badge variant="outline">{m.import_possible_duplicate()}</Badge>}
+                    {/* The category column drops below sm so four columns fit a phone. */}
+                    <span
+                      className={
+                        windowed
+                          ? 'label-mono max-w-[6rem] shrink-0 truncate overflow-hidden whitespace-nowrap text-muted-foreground sm:hidden'
+                          : 'label-mono text-muted-foreground sm:hidden'
+                      }
+                    >
+                      {row.categoryName}
+                    </span>
+                  </span>
+                </TableCell>
+                <TableCell
+                  title={windowed ? row.categoryName : undefined}
+                  className={
+                    windowed
+                      ? 'hidden label-mono h-12 max-w-[9rem] truncate overflow-hidden py-0 whitespace-nowrap text-muted-foreground sm:table-cell'
+                      : 'hidden label-mono text-muted-foreground sm:table-cell'
+                  }
+                >
+                  {row.categoryName}
+                </TableCell>
+                <TableCell className={amountClass}>
+                  <span className="sr-only">{row.type === 'income' ? m.label_income() : m.label_expense()}: </span>
+                  {formatSignedAmount(row.type, row.amount, currency)}
+                </TableCell>
+              </TableRow>
+            )
+          })}
+          {bottomSpacer > 0 && (
+            <tr aria-hidden style={{ height: bottomSpacer }}>
+              <td colSpan={4} className="p-0" />
+            </tr>
+          )}
+        </TableBody>
+      </table>
+    </div>
+  )
+}
+
 /** #6: a CSV statement becomes movements, reviewed before anything is written. */
 export function ImportPage() {
   const navigate = useNavigate()
@@ -69,8 +219,9 @@ export function ImportPage() {
   const [fileError, setFileError] = useState<string | null>(null)
 
   const table = useMemo(() => parseCsv(text), [text])
+  const detectedColumns = useMemo(() => detectColumns(table.headers), [table.headers])
   // null means untouched: the guessed map, until the user picks a column.
-  const columns = map ?? detectColumns(table.headers)
+  const columns = map ?? detectedColumns
   const { rows, skipped, invalidTypeRows } = useMemo(() => mapRows(table, columns), [table, columns])
   const source = sources.find((item) => item.key === sourceKey)
 
@@ -82,10 +233,17 @@ export function ImportPage() {
   const importRows = useImportTransactions()
 
   const previewRows = preview.data?.rows ?? []
-  const duplicates = previewRows.filter((row) => row.duplicate).length
-  const possible = previewRows.filter((row) => row.possibleDuplicate).length
+  const { duplicates, possible } = useMemo(() => {
+    let dup = 0
+    let poss = 0
+    for (const row of previewRows) {
+      if (row.duplicate) dup += 1
+      if (row.possibleDuplicate) poss += 1
+    }
+    return { duplicates: dup, possible: poss }
+  }, [previewRows])
   // Duplicates stay visible but out of the import.
-  const fresh = rows.filter((_, index) => !previewRows[index]?.duplicate)
+  const fresh = useMemo(() => rows.filter((_, index) => !previewRows[index]?.duplicate), [rows, previewRows])
   const ready = Boolean(preview.data) && !preview.isFetching
 
   /** A new statement means new columns, so the guessed map comes back. */
@@ -236,45 +394,7 @@ export function ImportPage() {
           </p>
         ) : (
           <div className="grid gap-4" aria-busy={preview.isFetching}>
-            <Table aria-label={m.import_preview()}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{m.label_date()}</TableHead>
-                  <TableHead>{m.label_title()}</TableHead>
-                  <TableHead className="hidden sm:table-cell">{m.label_category()}</TableHead>
-                  <TableHead className="text-right">{m.label_amount()}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {previewRows.map((row, index) => (
-                  <TableRow key={index} className={row.duplicate ? 'text-muted-foreground' : undefined}>
-                    <TableCell className="label-mono whitespace-nowrap tabular-nums">
-                      <time dateTime={row.occurredAt}>{formatDay(row.occurredAt.slice(0, 10))}</time>
-                    </TableCell>
-                    <TableCell className="text-ink">
-                      <span className="flex flex-wrap items-center gap-2">
-                        {row.title || row.categoryName}
-                        {row.duplicate && <Badge variant="outline">{m.import_duplicate()}</Badge>}
-                        {row.possibleDuplicate && <Badge variant="outline">{m.import_possible_duplicate()}</Badge>}
-                        {/* The category column drops below sm so four columns fit a phone. */}
-                        <span className="label-mono text-muted-foreground sm:hidden">{row.categoryName}</span>
-                      </span>
-                    </TableCell>
-                    <TableCell className="hidden label-mono text-muted-foreground sm:table-cell">{row.categoryName}</TableCell>
-                    <TableCell
-                      className={
-                        row.type === 'income'
-                          ? 'text-right font-medium text-income tabular-nums'
-                          : 'text-right font-medium tabular-nums'
-                      }
-                    >
-                      <span className="sr-only">{row.type === 'income' ? m.label_income() : m.label_expense()}: </span>
-                      {formatSignedAmount(row.type, row.amount, source.currency)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <ImportPreviewTable rows={previewRows} currency={source.currency} />
             <p className="text-sm text-muted-foreground">
               {skipped > 0 && <span>{m.import_rows_skipped({ count: skipped })} </span>}
               {duplicates > 0 && <span>{m.import_duplicates({ count: duplicates })} </span>}

@@ -1,3 +1,4 @@
+import { firstDueOnOrAfter } from '../calendar/calendar-days.ts'
 import { nextDueDate, type Frequency } from '../recurring-expenses/next-due-date.ts'
 
 export type BillOccurrence = { day: string; amountCents: number }
@@ -15,8 +16,8 @@ export function billOccurrences(
   const occurrences: BillOccurrence[] = []
   if (bill.nextDueOn < today) occurrences.push({ day: today, amountCents: bill.amountCents })
   // A weekly bill falls more than once before the end; each occurrence from today on counts.
-  for (let day = bill.nextDueOn; day <= end; ) {
-    if (day >= today) occurrences.push({ day, amountCents: bill.amountCents })
+  for (let day = firstDueOnOrAfter(bill, today); day <= end; ) {
+    occurrences.push({ day, amountCents: bill.amountCents })
     const next = nextDueDate(bill.startsOn, day, bill.frequency)
     // A due date that does not move on would add the bill for ever.
     if (next <= day) break

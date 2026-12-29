@@ -37,3 +37,19 @@ test('a yearly bill due this month, after today, is one entry on its date', () =
   const yearly = { amountCents: 120000, startsOn: '2025-10-20', nextDueOn: '2026-10-20', frequency: 'yearly' as const }
   assert.deepEqual(billOccurrences(yearly, '2026-10-10', '2026-10-31'), [{ day: '2026-10-20', amountCents: 120000 }])
 })
+
+test('long-overdue bills collapse missed cycles once on today and keep month-end/leap-year dates', () => {
+  const monthly = { amountCents: 90000, startsOn: '2006-01-31', nextDueOn: '2006-01-31', frequency: 'monthly' as const }
+  assert.deepEqual(billOccurrences(monthly, '2026-02-10', '2026-04-05').map((o) => o.day), [
+    '2026-02-10',
+    '2026-02-28',
+    '2026-03-31',
+  ])
+  const leapYearly = { amountCents: 120000, startsOn: '2016-02-29', nextDueOn: '2016-02-29', frequency: 'yearly' as const }
+  assert.deepEqual(billOccurrences(leapYearly, '2026-02-28', '2028-03-01').map((o) => o.day), [
+    '2026-02-28',
+    '2026-02-28',
+    '2027-02-28',
+    '2028-02-29',
+  ])
+})

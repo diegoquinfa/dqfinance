@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useSettings } from '#/features/settings/settings-api'
 import { todayDate } from '#/shared/dates'
 import { m } from '#/shared/i18n'
@@ -15,11 +15,12 @@ import { Spinner } from '#/shared/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '#/shared/ui/toggle-group'
 import { toast } from 'sonner'
 import { ContactCompareChart } from './contact-compare-chart'
-import { ContactRow } from './contact-row'
+import { ContactRow, DeleteContactDialog, RenameContactDialog } from './contact-row'
 import {
   useCounterparties,
   useCounterpartiesDetail,
   useCreateCounterparty,
+  type Counterparty,
   type CounterpartyKind,
   type NewCounterparty,
 } from './counterparties-api'
@@ -113,6 +114,31 @@ export function ContactsPage() {
   const navigate = useNavigate()
   const { data: settings } = useSettings()
   const [months, setMonths] = useState<Months>('12')
+  const [editingContact, setEditingContact] = useState<Counterparty | null>(null)
+  const [deletingContact, setDeletingContact] = useState<Counterparty | null>(null)
+  const lastTriggerRef = useRef<RefObject<HTMLButtonElement | null> | null>(null)
+  const restoreFocusRef = useRef(false)
+  const dialogOpen = Boolean(editingContact || deletingContact)
+
+  // Wait until the unmounted dialog clears its aria-hidden lock before returning focus.
+  useEffect(() => {
+    if (!dialogOpen && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      const trigger = lastTriggerRef.current?.current
+      lastTriggerRef.current = null
+      if (trigger?.isConnected) trigger.focus()
+    }
+  }, [dialogOpen])
+
+  function openContactDialog(
+    setter: (contact: Counterparty | null) => void,
+    contact: Counterparty,
+    triggerRef: RefObject<HTMLButtonElement | null>,
+  ) {
+    lastTriggerRef.current = triggerRef
+    restoreFocusRef.current = true
+    setter(contact)
+  }
   const kind = search.kind ?? 'all'
   const term = search.search ?? ''
   // The chosen contacts travel in the URL too: a reload or a shared link keeps the comparison.
@@ -258,11 +284,33 @@ export function ContactsPage() {
                       ? { selected, onToggle: () => toggleCompare(contact.id) }
                       : undefined
                   }
+                  onRename={(item, triggerRef) => openContactDialog(setEditingContact, item, triggerRef)}
+                  onDelete={(item, triggerRef) => openContactDialog(setDeletingContact, item, triggerRef)}
                 />
               )
             })}
           </ul>
         </Section>
+      )}
+      {editingContact && (
+        <RenameContactDialog
+          key={editingContact.id}
+          contact={editingContact}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditingContact(null)
+          }}
+        />
+      )}
+      {deletingContact && (
+        <DeleteContactDialog
+          key={deletingContact.id}
+          contact={deletingContact}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeletingContact(null)
+          }}
+        />
       )}
     </Sections>
   )
