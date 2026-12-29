@@ -162,7 +162,7 @@ export async function listTransactions(db: Db, userId: string, locale: Locale, i
             .select({ txId: transaction.id })
             .from(transaction)
             .where(and(direct, branchFilters))
-            .orderBy(desc(transaction.occurredAt))
+            .orderBy(desc(transaction.occurredAt), desc(transaction.id))
             .limit(limit)
 
     const debitBranch =
@@ -177,7 +177,7 @@ export async function listTransactions(db: Db, userId: string, locale: Locale, i
             .from(card)
             .innerJoin(transaction, and(eq(transaction.cardId, card.id), eq(transaction.userId, userId)))
             .where(and(debit, branchFilters))
-            .orderBy(desc(transaction.occurredAt))
+            .orderBy(desc(transaction.occurredAt), desc(transaction.id))
             .limit(limit)
 
     // SQLite requires wrapping ordered/limited UNION ALL arms in subqueries.
@@ -216,7 +216,7 @@ export async function listTransactions(db: Db, userId: string, locale: Locale, i
       .leftJoin(cardAccount, eq(cardAccount.id, cardProduct.bankAccountId))
       .leftJoin(cardBank, eq(cardBank.id, cardAccount.bankId))
       .where(outerWhere)
-      .orderBy(desc(transaction.occurredAt))
+      .orderBy(desc(transaction.occurredAt), desc(transaction.id))
       .limit(limit)
   } else {
     rows = await db
@@ -233,7 +233,7 @@ export async function listTransactions(db: Db, userId: string, locale: Locale, i
       .leftJoin(cardAccount, eq(cardAccount.id, cardProduct.bankAccountId))
       .leftJoin(cardBank, eq(cardBank.id, cardAccount.bankId))
       .where(transactionFilters(userId, input, timezone, locale))
-      .orderBy(desc(transaction.occurredAt))
+      .orderBy(desc(transaction.occurredAt), desc(transaction.id))
       .limit(limit)
   }
 

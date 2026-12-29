@@ -94,6 +94,60 @@ test('product filter returns direct and debit-card movements in order, excluding
   assert.deepEqual(wallet.map((r) => r.id), ['tx-wallet'])
 })
 
+test('tied occurredAt timestamps sort deterministically by id DESC across UNION ALL and standard paths', async (t) => {
+  const { sqlite, d1 } = openTestDb()
+  t.after(() => sqlite.close())
+  seedCardUser(sqlite)
+  const ts = Date.parse('2026-10-10T12:00:00Z')
+  sqlite.exec(`
+    INSERT INTO card (id, user_id, product_id, kind, name, created_at) VALUES
+      ('debit-1', 'user-1', 'product-1', 'debit', 'Debit', 1);
+    INSERT INTO \`transaction\` (id, user_id, type, amount_cents, currency, product_id, cash_wallet_id, card_id, category_id, title, occurred_at, created_at)
+    VALUES
+      ('tx-01', 'user-1', 'expense', 100, 'COP', 'product-1', NULL, NULL, 'category-1', 'Tie 1', ${ts}, 1),
+      ('tx-05', 'user-1', 'expense', 100, 'COP', 'product-1', NULL, NULL, 'category-1', 'Tie 5', ${ts}, 1),
+      ('tx-03', 'user-1', 'expense', 100, 'COP', 'product-1', NULL, NULL, 'category-1', 'Tie 3', ${ts}, 1),
+      ('tx-02', 'user-1', 'expense', 100, 'COP', NULL, NULL, 'debit-1', 'category-1', 'Tie 2', ${ts}, 1),
+      ('tx-06', 'user-1', 'expense', 100, 'COP', NULL, NULL, 'debit-1', 'category-1', 'Tie 6', ${ts}, 1),
+      ('tx-04', 'user-1', 'expense', 100, 'COP', NULL, NULL, 'debit-1', 'category-1', 'Tie 4', ${ts}, 1),
+      ('tx-07', 'user-1', 'expense', 100, 'COP', NULL, NULL, 'card-1', 'category-1', 'Tie 7', ${ts}, 1),
+      ('tx-99', 'user-1', 'expense', 100, 'COP', 'product-1', NULL, NULL, 'category-1', 'Older', ${ts - 1000}, 1);
+  `)
+  const db = createDb(d1)
+
+  const productAtLimit = await listTransactions(db, USER_ID, 'en', {
+    sourceType: 'product',
+    sourceId: 'product-1',
+    limit: 4,
+  })
+  assert.deepEqual(productAtLimit.map((r) => r.id), ['tx-06', 'tx-05', 'tx-04', 'tx-03'])
+
+  const productStrictLimit = await listTransactions(db, USER_ID, 'en', {
+    sourceType: 'product',
+    sourceId: 'product-1',
+    limit: 2,
+  })
+  assert.deepEqual(productStrictLimit.map((r) => r.id), ['tx-06', 'tx-05'])
+
+  const productSearched = await listTransactions(db, USER_ID, 'en', {
+    sourceType: 'product',
+    sourceId: 'product-1',
+    q: 'tie',
+    limit: 3,
+  })
+  assert.deepEqual(productSearched.map((r) => r.id), ['tx-06', 'tx-05', 'tx-04'])
+
+  const productAll = await listTransactions(db, USER_ID, 'en', {
+    sourceType: 'product',
+    sourceId: 'product-1',
+    limit: 10,
+  })
+  assert.deepEqual(productAll.map((r) => r.id), ['tx-06', 'tx-05', 'tx-04', 'tx-03', 'tx-02', 'tx-01', 'tx-99'])
+
+  const standardAtLimit = await listTransactions(db, USER_ID, 'en', { limit: 4 })
+  assert.deepEqual(standardAtLimit.map((r) => r.id), ['tx-07', 'tx-06', 'tx-05', 'tx-04'])
+})
+
 test('query planner uses partial and composite covering indexes', (t) => {
   const { sqlite } = openTestDb()
   t.after(() => sqlite.close())
@@ -113,11 +167,11 @@ test('query planner uses partial and composite covering indexes', (t) => {
     /COVERING INDEX transaction_user_installment_idx/,
   )
   assert.match(
-    plan(`SELECT id FROM "transaction" WHERE product_id = 'p' AND user_id = 'u' ORDER BY occurred_at DESC LIMIT 50`),
+    plan(`SELECT id FROM "transaction" WHERE product_id = 'p' AND user_id = 'u' ORDER BY occurred_at DESC, id DESC LIMIT 50`),
     /COVERING INDEX transaction_product_user_occurred_idx/,
   )
   assert.match(
-    plan(`SELECT id FROM "transaction" WHERE cash_wallet_id = 'w' AND user_id = 'u' ORDER BY occurred_at DESC LIMIT 50`),
+    plan(`SELECT id FROM "transaction" WHERE cash_wallet_id = 'w' AND user_id = 'u' ORDER BY occurred_at DESC, id DESC LIMIT 50`),
     /COVERING INDEX transaction_wallet_user_occurred_idx/,
   )
   assert.match(
