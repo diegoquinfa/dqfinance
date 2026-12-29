@@ -28,9 +28,22 @@ import { useDeleteTransaction, type Transaction } from './transactions-api'
  * One movement in full, opened from its row. Edit swaps the details for the prefilled form in the
  * same sheet; delete asks first. The fee and FX entries of a transfer only show their details.
  */
-export function TransactionDetailDialog({ transaction, trigger }: { transaction: Transaction; trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false)
+export function TransactionDetailDialog({
+  transaction,
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  transaction: Transaction
+  /** Left out when the caller mounts this dialog lazily on row click. */
+  trigger?: React.ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const [editing, setEditing] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = onOpenChange ?? setUncontrolledOpen
   const title = transaction.title || transaction.category.name
 
   return (
@@ -41,7 +54,7 @@ export function TransactionDetailDialog({ transaction, trigger }: { transaction:
         if (!next) setEditing(false)
       }}
     >
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{editing ? m.transactions_edit() : title}</DialogTitle>
