@@ -1,5 +1,6 @@
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { Hono } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import type { AppEnv } from './app-env'
 import { createDb, schema } from './db'
 import { accountsRoutes } from './features/accounts/accounts.routes'
@@ -39,13 +40,10 @@ const publicRoutes = new Hono<AppEnv>()
   })
   .route('/api/auth-config', authConfigRoutes)
 
-// Routes that require per-request DB, Better Auth, and locale context.
-const bootstrappedRoutes = new Hono<AppEnv>()
-  .use(async (c, next) => {
-    // Per request, never cached per isolate: Better Auth starts D1 I/O on init, and Workers
-    // hang when a request awaits I/O that belongs to another request.
-    const db = createDb(c.env.DB)
-    c.set('db', db)
+// Better Auth starts D1 I/O on init (oauth_resource, jwks), so build it per request only on routes that need it.
+const attachAuth = createMiddleware<AppEnv>(async (c, next) => {
+  if (!c.var.auth) {
+    const db = c.var.db
     c.set(
       'auth',
       createAuth(
@@ -56,10 +54,21 @@ const bootstrappedRoutes = new Hono<AppEnv>()
         createDbAuthAccess(db, c.env),
       ),
     )
+  }
+  await next()
+})
+
+// Routes that require per-request DB and locale context; REST routes verify session cookies directly.
+const bootstrappedRoutes = new Hono<AppEnv>()
+  .use(async (c, next) => {
+    c.set('db', createDb(c.env.DB))
     c.set('locale', resolveLocale(c.req.header('accept-language')))
     c.set('requestId', c.req.header('cf-ray') ?? crypto.randomUUID())
     await next()
   })
+  .use('/api/auth/*', attachAuth)
+  .use('/.well-known/*', attachAuth)
+  .use('/mcp/*', attachAuth)
   // Better Auth serves sign-in, OAuth 2.1 endpoints, JWKS and the RFC 8414 / RFC 9728 discovery documents.
   .on(['GET', 'POST'], ['/api/auth/*', '/.well-known/*'], (c) => c.var.auth.handler(c.req.raw))
   .route('/api/admin', adminRoutes)
