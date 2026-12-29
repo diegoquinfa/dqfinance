@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
+### Changed
+
+- **SQL-aggregated balances & faster history replay** (#66): `getBalances()` now aggregates current balances in a single atomic D1 batch anchored at each source's latest observed adjustment (cutting huge-account DB→Worker transfer by >200x), and `computeBalanceSeries()` skips unnecessary replay restarts on safe reversed transfers.
+- **D1 partial & covering indexes + `UNION ALL` transaction queries** (#65): adds migration `0021_gray_terror.sql` indexing `savings_contribution` per user, 24-month installments, product/cash-wallet filters, and domestic/foreign summary legs, with deterministic `id DESC` tie-breaking.
+- **Date formatter caching & O(1) recurrence/installment math** (#64): caches `Intl.DateTimeFormat` instances across API and web hot paths, replaces linear anchor/overdue walks with closed-form O(1) math in `nextIncomeDate`/`incomeDatesIn`/`firstDueOnOrAfter`, removes per-call array allocations in `shareInMonth`, and indexes `duplicateFlags` with `Set`s.
+- **Direct REST session verification & client fetch resilience** (#62): REST `/api/*` routes verify signed Better Auth session cookies directly in one `session INNER JOIN user` query (bypassing per-request `mcp()`/`oauth-provider` bootstrap), and the web API client enforces a 15-second request timeout while skipping retries on deterministic 4xx errors.
+- **Batched scheduled reminders & bounded webhooks** (#61): guards abandoned-guest cleanup with a 1-row idle check, batches due-bill cron queries with a 40-subrequest per-run budget and fair UTC-day rotation across users and bills, delivers webhooks with bounded concurrency and a per-hook circuit breaker, and moves password-reset email delivery to `waitUntil`.
+- **Leaner list rendering & windowed CSV import preview** (#63): lifts per-row Radix dialogs and mutations out of `ContactsPage`, `CategoriesSection`, and `TransactionRow`, partitions categories in a single pass, and windows large CSV import previews with fixed-height rows and isolated scroll state.
+
+### Fixed
+
+- Exempted `/api/auth/get-session` from the 60 req/min lockout with a dedicated 300 req/min rate limit (#62) and deduplicated Better Auth middleware initialization on `/mcp` (#62).
+- Added a 5-second overall socket timeout to the SMTP client so dropped/hanging mail servers can no longer stall requests indefinitely (#61).
+- Guarded `notified_on` updates monotonically so delayed webhook completions cannot overwrite newer due-date notifications, and redacted webhook URLs/tokens from failure messages and cron logs (#61).
+- Preserved keyboard focus restoration when closing lifted category/contact dialogs and transaction detail views (#63).
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
