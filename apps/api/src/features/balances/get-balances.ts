@@ -5,14 +5,13 @@ import { bank, bankAccount, card, cashWallet, product } from '../accounts/accoun
 import { balanceAdjustment } from '../balance-adjustments/balance-adjustment.schema'
 import { transaction } from '../transactions/transaction.schema'
 import { transfer } from '../transfers/transfer.schema'
-import { computeBalancesAt, type Balances, type Ledger } from './compute-balances'
+import type { Balances, Ledger } from './compute-balances'
 import { estimateYield } from '../accounts/product-yield'
+import { getBalancesFromSql } from './sql-balances'
 
 /**
  * Every movement of a user, as the pure balance core reads it. `excludeTransferId` leaves one
  * transfer out, so an edit can read the balances it changed from.
- * shortcut: loads every movement and sums in memory; switch to SQL aggregates when a user has
- * tens of thousands of movements.
  */
 export async function getLedger(db: Db, userId: string, excludeTransferId?: string) {
   const [products, cashWallets, cards, transactions, transfers, adjustments] = await Promise.all([
@@ -57,6 +56,7 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .where(eq(card.userId, userId)),
     db
       .select({
+        id: transaction.id,
         type: transaction.type,
         amountCents: transaction.amountCents,
         currency: transaction.currency,
@@ -70,6 +70,7 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .where(eq(transaction.userId, userId)),
     db
       .select({
+        id: transfer.id,
         fromProductId: transfer.fromProductId,
         fromCashWalletId: transfer.fromCashWalletId,
         toProductId: transfer.toProductId,
@@ -87,6 +88,7 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .where(and(eq(transfer.userId, userId), excludeTransferId ? ne(transfer.id, excludeTransferId) : undefined)),
     db
       .select({
+        id: balanceAdjustment.id,
         productId: balanceAdjustment.productId,
         cashWalletId: balanceAdjustment.cashWalletId,
         cardId: balanceAdjustment.cardId,
@@ -98,13 +100,19 @@ export async function getLedger(db: Db, userId: string, excludeTransferId?: stri
       .from(balanceAdjustment)
       .where(eq(balanceAdjustment.userId, userId)),
   ])
-  const ledger = { products, cashWallets, cards, transactions, transfers, adjustments } satisfies Ledger
-  return ledger
+  return {
+    products,
+    cashWallets,
+    cards,
+    transactions: transactions as Ledger['transactions'],
+    transfers: transfers as Ledger['transfers'],
+    adjustments: adjustments as Ledger['adjustments'],
+  } satisfies Ledger
 }
 
 /** Every balance, card debt, and in-transit amount of a user as of `now` (in cents). */
 export async function getBalances(db: Db, userId: string, excludeTransferId?: string, now = new Date()): Promise<Balances> {
-  return computeBalancesAt({ ...await getLedger(db, userId, excludeTransferId), at: now })
+  return getBalancesFromSql(db, userId, excludeTransferId, now)
 }
 
 /** Decimal amounts for HTTP and MCP responses. */

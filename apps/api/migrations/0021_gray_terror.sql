@@ -1,0 +1,6 @@
+CREATE INDEX `savings_contribution_user_date_idx` ON `savings_contribution` (`user_id`,`contributed_on`,`goal_id`,`amount_cents`);--> statement-breakpoint
+CREATE INDEX `transaction_user_installment_idx` ON `transaction` (`user_id`,`occurred_at`,`category_id`,`type`,`currency`,`amount_cents`,`primary_amount_cents`,`installment_months`,`card_id`) WHERE "transaction"."installment_months" is not null;--> statement-breakpoint
+CREATE INDEX `transaction_product_user_occurred_idx` ON `transaction` (`product_id`,`user_id`,`occurred_at`,`id`) WHERE "transaction"."product_id" is not null;--> statement-breakpoint
+CREATE INDEX `transaction_wallet_user_occurred_idx` ON `transaction` (`cash_wallet_id`,`user_id`,`occurred_at`,`id`) WHERE "transaction"."cash_wallet_id" is not null;--> statement-breakpoint
+CREATE INDEX `transaction_user_domestic_summary_idx` ON `transaction` (`user_id`,`occurred_at`,`type`,`category_id`,`currency`,`amount_cents`,`primary_amount_cents`) WHERE "transaction"."primary_amount_cents" is null;--> statement-breakpoint
+CREATE INDEX `transaction_user_foreign_summary_idx` ON `transaction` (`user_id`,`occurred_at`,`type`,`category_id`,`card_id`,`currency`,`primary_amount_cents`) WHERE "transaction"."primary_amount_cents" is not null;

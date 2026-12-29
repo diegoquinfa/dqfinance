@@ -27,38 +27,88 @@ export type SmtpMessage = {
   html?: string
 }
 
-/** Sends one message over SMTP. Throws when the server refuses any step. */
-export async function sendViaSmtp(message: SmtpMessage, connect: SmtpConnector): Promise<void> {
-  const implicitTls = message.port === 465
-  let socket = await connect({
-    host: message.host,
-    port: message.port,
-    secureTransport: implicitTls ? 'on' : 'off',
+/** Overall deadline for an SMTP send, matching the HTTP email providers. */
+export const SMTP_TIMEOUT_MS = 5000
+
+/** Sends one message over SMTP. Throws when the server refuses any step or exceeds `timeoutMs`. */
+export async function sendViaSmtp(
+  message: SmtpMessage,
+  connect: SmtpConnector,
+  timeoutMs = SMTP_TIMEOUT_MS,
+): Promise<void> {
+  let socket: SmtpSocket | undefined
+  let timedOut = false
+  let accepted = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const closeQuietly = (target?: SmtpSocket) => {
+    if (!target?.close) return
+    void target.close().catch(() => {})
+  }
+
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true
+      closeQuietly(socket)
+      reject(new Error(`smtp: timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
   })
-  try {
-    await expect(await readReply(socket), 220, 'greeting')
-    await expect(await command(socket, 'EHLO dqfinance'), 250, 'EHLO')
-    if (!implicitTls) {
-      await expect(await command(socket, 'STARTTLS'), 220, 'STARTTLS')
-      const upgraded = await socket.startTls?.()
-      if (!upgraded) throw new Error('smtp: the connector cannot upgrade the socket to TLS')
-      socket = upgraded
-      await expect(await command(socket, 'EHLO dqfinance'), 250, 'EHLO')
+  // Prevent unhandled rejection when the conversation finishes before the deadline fires.
+  deadline.catch(() => {})
+
+  const conversation = (async () => {
+    const implicitTls = message.port === 465
+    const connected = await connect({
+      host: message.host,
+      port: message.port,
+      secureTransport: implicitTls ? 'on' : 'off',
+    })
+    if (timedOut) {
+      closeQuietly(connected)
+      return
     }
-    await expect(
-      await command(socket, `AUTH PLAIN ${base64Utf8(`\0${message.user}\0${message.password}`)}`),
-      235,
-      'AUTH',
-    )
-    await expect(await command(socket, `MAIL FROM:<${address(message.from)}>`), [250, 251, 252], 'MAIL FROM')
-    await expect(await command(socket, `RCPT TO:<${address(message.to)}>`), [250, 251, 252], 'RCPT TO')
-    await expect(await command(socket, 'DATA'), 354, 'DATA')
-    await socket.write(`${dotStuff(payload(message))}\r\n.\r\n`)
-    await expect(await readReply(socket), 250, 'message')
-    // The mail is already accepted; a server that hangs up on QUIT does not fail the send.
-    await command(socket, 'QUIT').catch(() => null)
+    socket = connected
+    try {
+      await expect(await readReply(socket), 220, 'greeting')
+      await expect(await command(socket, 'EHLO dqfinance'), 250, 'EHLO')
+      if (!implicitTls) {
+        await expect(await command(socket, 'STARTTLS'), 220, 'STARTTLS')
+        const upgraded = await socket.startTls?.()
+        if (timedOut) {
+          closeQuietly(upgraded ?? undefined)
+          return
+        }
+        if (!upgraded) throw new Error('smtp: the connector cannot upgrade the socket to TLS')
+        socket = upgraded
+        await expect(await command(socket, 'EHLO dqfinance'), 250, 'EHLO')
+      }
+      await expect(
+        await command(socket, `AUTH PLAIN ${base64Utf8(`\0${message.user}\0${message.password}`)}`),
+        235,
+        'AUTH',
+      )
+      await expect(await command(socket, `MAIL FROM:<${address(message.from)}>`), [250, 251, 252], 'MAIL FROM')
+      await expect(await command(socket, `RCPT TO:<${address(message.to)}>`), [250, 251, 252], 'RCPT TO')
+      await expect(await command(socket, 'DATA'), 354, 'DATA')
+      await socket.write(`${dotStuff(payload(message))}\r\n.\r\n`)
+      await expect(await readReply(socket), 250, 'message')
+      accepted = true
+      // The mail is already accepted; a server that hangs up on QUIT does not fail the send.
+      await command(socket, 'QUIT').catch(() => null)
+    } finally {
+      if (!timedOut) await socket.close?.().catch(() => {})
+    }
+  })()
+  // Prevent unhandled rejection if a pending socket read/write fails after the deadline wins.
+  conversation.catch(() => {})
+
+  try {
+    await Promise.race([conversation, deadline])
+  } catch (error) {
+    // Mail was already accepted before QUIT/close stalled; returning avoids duplicate retries.
+    if (timedOut && accepted) return
+    throw error
   } finally {
-    await socket.close?.()
+    clearTimeout(timer)
   }
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { duplicateFlags, type MovementFingerprint } from './duplicate.ts'
+import { dayWindow, duplicateFlags, type MovementFingerprint } from './duplicate.ts'
 
 const BOGOTA = 'America/Bogota'
 
@@ -116,4 +116,33 @@ test('the day is the one of the user timezone, not the one of UTC', () => {
     ),
     [false],
   )
+})
+
+test('possible-duplicate null/empty title and description matrix matches pairwise rules', () => {
+  const pair = (
+    existingRow: Partial<MovementFingerprint>,
+    candidate: Partial<MovementFingerprint>,
+  ) => flags([row(candidate)], [row(existingRow)])[0]
+  // Different title + description present vs (A, null): bothTitles differ -> different (not possible).
+  assert.deepEqual(pair({ title: 'A', description: null }, { title: 'B', description: 'Y' }), { duplicate: false, possible: false })
+  // Missing title + description present vs (A, null): neither shared -> unknown (possible).
+  assert.deepEqual(pair({ title: 'A', description: null }, { title: null, description: 'Y' }), { duplicate: false, possible: true })
+  // Title present + missing description vs (null, X): neither shared -> unknown (possible).
+  assert.deepEqual(pair({ title: null, description: 'X' }, { title: 'B', description: null }), { duplicate: false, possible: true })
+  // Both present + different description vs (null, X): bothDescriptions differ -> different.
+  assert.deepEqual(pair({ title: null, description: 'X' }, { title: 'B', description: 'Y' }), { duplicate: false, possible: false })
+  // Empty strings count as missing -> possible against ('', '').
+  assert.deepEqual(pair({ title: '', description: '' }, { title: 'B', description: 'Y' }), { duplicate: false, possible: true })
+  // Same description beats differing title.
+  assert.deepEqual(pair({ title: 'A', description: 'X' }, { title: 'B', description: 'X' }), { duplicate: true, possible: false })
+})
+
+test('dayWindow finds min and max calendar days in user timezone without sorting', () => {
+  const window = dayWindow(BOGOTA, [
+    new Date('2026-10-20T15:00:00Z'),
+    new Date('2026-10-18T02:00:00Z'), // Oct 17 in Bogota
+    new Date('2026-10-22T04:59:59Z'), // Oct 21 in Bogota
+  ])
+  assert.equal(window.start.toISOString(), '2026-10-17T05:00:00.000Z')
+  assert.equal(window.end.toISOString(), '2026-10-22T05:00:00.000Z')
 })

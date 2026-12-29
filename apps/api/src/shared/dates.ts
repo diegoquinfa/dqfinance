@@ -17,9 +17,17 @@ export const isoDateTime = z
   .refine((value) => strictDateTime.safeParse(value).success, { message: 'Invalid ISO datetime' })
   .meta({ format: 'date-time' })
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>()
+
 /** Today's calendar date in an IANA timezone, e.g. todayIn('America/Bogota') → '2026-10-18'. */
-export const todayIn = (timeZone: string, now = new Date()) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+export const todayIn = (timeZone: string, now = new Date()) => {
+  let format = dayFormats.get(timeZone)
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    dayFormats.set(timeZone, format)
+  }
+  return format.format(now)
+}
 
 export const isTimeZone = (value: string) => {
   try {

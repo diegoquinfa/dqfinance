@@ -269,6 +269,8 @@ export function createAuth(
   onGuestLink?: (fromUserId: string, toUserId: string) => Promise<void>,
   /** Instance-level registration, demo, invite, and super_admin access hooks. */
   access?: AuthAccessControl,
+  /** Schedules password-reset email after the response so latency never leaks account existence. */
+  waitUntil?: (task: Promise<void>) => void,
 ) {
   const sender = emailSenderFrom(env)
   const hooks = createHooks(origin, inviteCodeFrom(env), superAdminEmailFrom(env), access)
@@ -286,17 +288,24 @@ export function createAuth(
         sendResetPassword: async ({ user, url }, request) => {
           const locale = resolveLocale(request?.headers.get('accept-language'))
           const message = passwordResetMessage(locale, url)
-          try {
-            await sender.send({
-              to: user.email,
-              subject: message.subject,
-              text: message.text,
-              html: message.html,
-            })
-          } catch (error) {
-            // The caller must not learn whether the address exists, so a failed send is only logged.
-            console.error('password reset email failed', error)
+          const task = (async () => {
+            try {
+              await sender.send({
+                to: user.email,
+                subject: message.subject,
+                text: message.text,
+                html: message.html,
+              })
+            } catch (error) {
+              // The caller must not learn whether the address exists, so a failed send is only logged.
+              console.error('password reset email failed', error)
+            }
+          })()
+          if (waitUntil) {
+            waitUntil(task)
+            return
           }
+          await task
         },
       }),
     },
@@ -308,6 +317,8 @@ export function createAuth(
       window: 60,
       max: 60,
       customRules: {
+        // Read on every boot and navigation; higher cap avoids 429 during normal use while still bounding D1 abuse.
+        '/get-session': { window: 60, max: 300 },
         '/sign-in/email': { window: 300, max: 10 },
         '/request-password-reset': { window: 3600, max: 5 },
         // A code short enough to guess in a few thousand tries stays out of reach.

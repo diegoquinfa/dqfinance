@@ -1,5 +1,5 @@
 import { CATEGORY_ICONS, type CategoryIcon, type PaletteColor } from '@dqfinance/api/appearance'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GitMerge, Pencil, Trash2 } from 'lucide-react'
 import {
   useCreateCategory,
@@ -27,7 +27,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from '#/shared/ui/alert-dialog'
 import { Button } from '#/shared/ui/button'
 import { Section, rowsClass } from '#/shared/ui/page'
@@ -136,31 +135,19 @@ function ColorChoice({
   )
 }
 
-function EditCategoryDialog({ category }: { category: Category }) {
-  const [open, setOpen] = useState(false)
+function EditCategoryDialog({
+  category,
+  onOpenChange,
+}: {
+  category: Category
+  onOpenChange: (open: boolean) => void
+}) {
   const [icon, setIcon] = useState<CategoryIcon | null>(categoryIcon(category.icon))
   const [color, setColor] = useState<PaletteColor | null>(categoryColor(category.color))
   const update = useUpdateCategory()
 
   return (
-    <DialogPanel
-      open={open}
-      onOpenChange={(next) => {
-        // Every open starts from the mark the category has now.
-        if (next) {
-          setIcon(categoryIcon(category.icon))
-          setColor(categoryColor(category.color))
-        }
-        setOpen(next)
-      }}
-      trigger={
-        <Button variant="ghost" size="icon-sm">
-          <Pencil aria-hidden />
-          <span className="sr-only">{`${m.action_edit()}: ${category.name}`}</span>
-        </Button>
-      }
-      title={m.category_edit()}
-    >
+    <DialogPanel open onOpenChange={onOpenChange} title={m.category_edit()}>
       {(close) => (
         <form
           onSubmit={(event) => {
@@ -229,18 +216,17 @@ function EditCategoryDialog({ category }: { category: Category }) {
 }
 
 /** Deleting is refused while the category still holds movements. */
-function DeleteCategoryDialog({ category }: { category: Category }) {
-  const [open, setOpen] = useState(false)
+function DeleteCategoryDialog({
+  category,
+  onOpenChange,
+}: {
+  category: Category
+  onOpenChange: (open: boolean) => void
+}) {
   const remove = useDeleteCategory()
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="icon-sm">
-          <Trash2 aria-hidden />
-          <span className="sr-only">{`${m.action_delete()}: ${category.name}`}</span>
-        </Button>
-      </AlertDialogTrigger>
+    <AlertDialog open onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{`${m.action_delete()}: ${category.name}`}</AlertDialogTitle>
@@ -258,7 +244,7 @@ function DeleteCategoryDialog({ category }: { category: Category }) {
                 { id: category.id },
                 {
                   onSuccess: () => {
-                    setOpen(false)
+                    onOpenChange(false)
                     toast.success(m.toast_category_deleted())
                   },
                 },
@@ -276,29 +262,21 @@ function DeleteCategoryDialog({ category }: { category: Category }) {
 }
 
 /** Merges a category into another one of the same kind: its movements move over. */
-function MergeCategoryDialog({ category, categories }: { category: Category; categories: Category[] }) {
-  const [open, setOpen] = useState(false)
+function MergeCategoryDialog({
+  category,
+  sameKind,
+  onOpenChange,
+}: {
+  category: Category
+  sameKind: Category[]
+  onOpenChange: (open: boolean) => void
+}) {
   const [target, setTarget] = useState('')
   const merge = useMergeCategories()
-  // Only a category of the same kind can take the movements over.
-  const targets = categories.filter((other) => other.kind === category.kind && other.id !== category.id)
+  const targets = sameKind.filter((other) => other.id !== category.id)
 
   return (
-    <DialogPanel
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setTarget('')
-        setOpen(next)
-      }}
-      trigger={
-        <Button variant="ghost" size="icon-sm" disabled={targets.length === 0}>
-          <GitMerge aria-hidden />
-          <span className="sr-only">{`${m.category_merge()}: ${category.name}`}</span>
-        </Button>
-      }
-      title={m.category_merge()}
-      description={m.category_merge_hint()}
-    >
+    <DialogPanel open onOpenChange={onOpenChange} title={m.category_merge()} description={m.category_merge_hint()}>
       {(close) => (
         <form
           onSubmit={(event) => {
@@ -353,7 +331,19 @@ function MergeCategoryDialog({ category, categories }: { category: Category; cat
   )
 }
 
-function CategoryRow({ category, categories }: { category: Category; categories: Category[] }) {
+function CategoryRow({
+  category,
+  canMerge,
+  onEdit,
+  onMerge,
+  onDelete,
+}: {
+  category: Category
+  canMerge: boolean
+  onEdit: (category: Category, trigger: HTMLButtonElement) => void
+  onMerge: (category: Category, trigger: HTMLButtonElement) => void
+  onDelete: (category: Category, trigger: HTMLButtonElement) => void
+}) {
   return (
     <li className="flex items-center justify-between gap-3 py-3">
       <span className="flex min-w-0 items-center gap-2">
@@ -361,16 +351,62 @@ function CategoryRow({ category, categories }: { category: Category; categories:
         <span className="truncate text-ink">{category.name}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1">
-        <EditCategoryDialog category={category} />
-        <MergeCategoryDialog category={category} categories={categories} />
-        <DeleteCategoryDialog category={category} />
+        <Button variant="ghost" size="icon-sm" onClick={(event) => onEdit(category, event.currentTarget)}>
+          <Pencil aria-hidden />
+          <span className="sr-only">{`${m.action_edit()}: ${category.name}`}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={!canMerge}
+          onClick={(event) => onMerge(category, event.currentTarget)}
+        >
+          <GitMerge aria-hidden />
+          <span className="sr-only">{`${m.category_merge()}: ${category.name}`}</span>
+        </Button>
+        <Button variant="ghost" size="icon-sm" onClick={(event) => onDelete(category, event.currentTarget)}>
+          <Trash2 aria-hidden />
+          <span className="sr-only">{`${m.action_delete()}: ${category.name}`}</span>
+        </Button>
       </span>
     </li>
   )
 }
 
-/** The two category lists, each row with its mark and its edit, merge and delete dialogs. */
+/** The two category lists, sharing one edit, merge and delete dialog lifted above the rows. */
 export function CategoriesSection({ categories }: { categories: { data?: Category[]; isPending: boolean } }) {
+  const [editing, setEditing] = useState<Category | null>(null)
+  const [merging, setMerging] = useState<Category | null>(null)
+  const [deleting, setDeleting] = useState<Category | null>(null)
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const restoreFocusRef = useRef(false)
+  const dialogOpen = Boolean(editing || merging || deleting)
+
+  // Wait until the unmounted dialog clears its aria-hidden lock before returning focus.
+  useEffect(() => {
+    if (!dialogOpen && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      const trigger = lastTriggerRef.current
+      lastTriggerRef.current = null
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus()
+    }
+  }, [dialogOpen])
+
+  function openDialog(
+    setter: (category: Category | null) => void,
+    category: Category,
+    trigger: HTMLButtonElement,
+  ) {
+    lastTriggerRef.current = trigger
+    restoreFocusRef.current = true
+    setter(category)
+  }
+
+  const grouped: Record<'expense' | 'income', Category[]> = { expense: [], income: [] }
+  for (const category of categories.data ?? []) {
+    if (category.kind === 'expense' || category.kind === 'income') grouped[category.kind].push(category)
+  }
+
   return (
     <Section
       label={m.settings_categories()}
@@ -387,28 +423,49 @@ export function CategoriesSection({ categories }: { categories: { data?: Categor
         <ListSkeleton rows={3} />
       ) : (
         <div className="grid gap-8 sm:grid-cols-2 sm:gap-12">
-          {(['expense', 'income'] as const).map((kind) => (
-            <div key={kind} className="grid content-start gap-3">
-              <p className="label-mono text-muted-foreground">
-                {kind === 'expense' ? m.label_expense() : m.label_income()}
-              </p>
-              <ul className={rowsClass}>
-                {(categories.data ?? [])
-                  .filter((category) => category.kind === kind)
-                  .map((category) => (
+          {(['expense', 'income'] as const).map((kind) => {
+            const list = grouped[kind]
+            const canMerge = list.length > 1
+            return (
+              <div key={kind} className="grid content-start gap-3">
+                <p className="label-mono text-muted-foreground">
+                  {kind === 'expense' ? m.label_expense() : m.label_income()}
+                </p>
+                <ul className={rowsClass}>
+                  {list.map((category) => (
                     <CategoryRow
                       key={category.id}
                       category={category}
-                      categories={categories.data ?? []}
+                      canMerge={canMerge}
+                      onEdit={(item, trigger) => openDialog(setEditing, item, trigger)}
+                      onMerge={(item, trigger) => openDialog(setMerging, item, trigger)}
+                      onDelete={(item, trigger) => openDialog(setDeleting, item, trigger)}
                     />
                   ))}
-              </ul>
-              {(categories.data ?? []).filter((category) => category.kind === kind).length === 0 && (
-                <p className="text-sm text-muted-foreground">{m.settings_categories_empty()}</p>
-              )}
-            </div>
-          ))}
+                </ul>
+                {list.length === 0 && <p className="text-sm text-muted-foreground">{m.settings_categories_empty()}</p>}
+              </div>
+            )
+          })}
         </div>
+      )}
+      {editing && (
+        <EditCategoryDialog key={editing.id} category={editing} onOpenChange={(open) => !open && setEditing(null)} />
+      )}
+      {merging && (
+        <MergeCategoryDialog
+          key={merging.id}
+          category={merging}
+          sameKind={grouped[merging.kind === 'income' ? 'income' : 'expense']}
+          onOpenChange={(open) => !open && setMerging(null)}
+        />
+      )}
+      {deleting && (
+        <DeleteCategoryDialog
+          key={deleting.id}
+          category={deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+        />
       )}
     </Section>
   )

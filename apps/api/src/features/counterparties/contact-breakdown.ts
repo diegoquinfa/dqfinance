@@ -1,3 +1,4 @@
+import { wallAt } from '../../shared/day-range.ts'
 import type { Locale } from '../../shared/locale'
 import { fromCents } from '../../shared/money.ts'
 import { categoryName } from '../categories/category-display.ts'
@@ -47,22 +48,8 @@ export type ContactCategory = {
  * Intl reads the offset in effect at that instant, so a zone with daylight saving time reports
  * the summer or the winter one, whichever the instant falls in.
  */
-export const offsetSecondsAt = (timeZone: string, instant: Date): number => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(instant)
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  const part = (type: string) => Number(values[type])
-  const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
-  return Math.round((wall - instant.getTime()) / 1000)
-}
+export const offsetSecondsAt = (timeZone: string, instant: Date): number =>
+  Math.round(wallAt(timeZone, instant).offset / 1000)
 
 /**
  * The money a contact moved, per currency, and when it moved. Money never mixes currencies, so
