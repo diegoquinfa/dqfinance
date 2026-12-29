@@ -168,8 +168,9 @@ function selectFairTargets(
   const billStarts = new Map<string, number>()
   for (const userId of orderedUsers) {
     const len = billsByUser.get(userId)!.length
-    // Advance every day when coprime with user count, or per user-rotation cycle otherwise to avoid resonance.
-    const step = gcd(userIds.length, len) === 1 ? day : Math.floor(day / userIds.length)
+    // Advance every day when coprime with user count; otherwise advance by cycle + dayOffset so
+    // non-coprime backlogs still rotate daily without locking in phase with user selection.
+    const step = gcd(userIds.length, len) === 1 ? day : Math.floor(day / userIds.length) + dayOffset
     billStarts.set(userId, mod(step, len))
   }
 

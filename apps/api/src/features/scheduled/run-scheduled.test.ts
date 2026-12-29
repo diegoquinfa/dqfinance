@@ -401,3 +401,31 @@ test('persistent hook 500 rotates starting bill across UTC days so later bills a
     },
   )
 })
+
+test('non-coprime user and bill counts still rotate daily under persistent failures', async () => {
+  const { sqlite, d1 } = openTestDb()
+  const day1 = new Date('2026-11-28T13:00:00Z')
+  const due = shiftDay(todayIn(TIMEZONE, day1), 1)
+  for (let u = 0; u < 10; u++) {
+    seedScheduledUser(sqlite, `u${u}`, {
+      nowMs: day1.getTime(),
+      hooks: ['https://fail.example.com/0', 'https://ok.example.com/1'],
+      bills: Array.from({ length: 5 }, (_, b) => ({ id: `b-${u}-${b}`, dueOn: due })),
+    })
+  }
+  const seen = new Set<string>()
+  const byDay: number[] = []
+  await withFetch(
+    (async (input, init) => {
+      seen.add(deliveryId(init).split(':')[0]!)
+      return new Response(null, { status: String(input).includes('fail') ? 500 : 204 })
+    }) as typeof fetch,
+    async () => {
+      for (let d = 0; d < 4; d++) {
+        await runScheduled(createDb(d1), new Date(day1.getTime() + d * DAY_MS), 40)
+        byDay.push(seen.size)
+      }
+    },
+  )
+  assert.deepEqual(byDay, [20, 30, 40, 50])
+})
