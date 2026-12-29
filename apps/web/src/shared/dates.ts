@@ -7,19 +7,19 @@ export { setUserTimeZone } from './time-zone.ts'
 const dateFormats = new Map<string, Intl.DateTimeFormat>()
 const dateOptions = { day: 'numeric', month: 'short', year: 'numeric' } as const
 const shortOptions = { day: 'numeric', month: 'short' } as const
-let localTimeZone: string | undefined
 
 function dateFormat(
   locale: Locale,
   options: typeof dateOptions | typeof shortOptions = dateOptions,
   timeZone = zone(),
 ) {
-  // Resolve once: calling Intl.DateTimeFormat().resolvedOptions() on every format is slower than uncached creation.
-  const effectiveZone = timeZone ?? (localTimeZone ??= Intl.DateTimeFormat().resolvedOptions().timeZone)
-  const key = `${locale}:${effectiveZone}:${'year' in options}`
+  // A formatter would pin the device timezone at construction; keep the unset fallback live.
+  if (timeZone === undefined) return new Intl.DateTimeFormat(locale, options)
+
+  const key = `${locale}:${timeZone}:${'year' in options}`
   let format = dateFormats.get(key)
   if (!format) {
-    format = new Intl.DateTimeFormat(locale, { ...options, timeZone: effectiveZone })
+    format = new Intl.DateTimeFormat(locale, { ...options, timeZone })
     dateFormats.set(key, format)
   }
   return format

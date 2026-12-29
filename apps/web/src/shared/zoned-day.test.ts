@@ -68,3 +68,37 @@ test('formatDay and formatShortDay preserve calendar days across DST transitions
     assert.equal(formatShortDay('2026-03-08', 'en'), 'Mar 8')
   }
 })
+
+test('formatDate stays live when user timezone is unset while explicit zones and UTC stay cached', (t) => {
+  resetTimeZoneForTests()
+  t.after(resetTimeZoneForTests)
+
+  const DateTimeFormat = Intl.DateTimeFormat
+  let deviceZone = 'UTC'
+  const constructor = t.mock.method(
+    Intl,
+    'DateTimeFormat',
+    function (locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+      return new DateTimeFormat(locales, { ...options, timeZone: options?.timeZone ?? deviceZone })
+    },
+  )
+
+  const instant = '2026-03-02T03:00:00Z'
+  assert.equal(formatDate(instant, 'en'), 'Mar 2, 2026')
+  deviceZone = 'America/Los_Angeles'
+  assert.equal(formatDate(instant, 'en'), 'Mar 1, 2026')
+  assert.equal(constructor.mock.callCount(), 2)
+
+  // Explicit user timezones and UTC remain cached across subsequent calls and device timezone changes.
+  setUserTimeZone('Europe/Madrid')
+  assert.equal(formatDate(instant, 'en'), 'Mar 2, 2026')
+  deviceZone = 'UTC'
+  assert.equal(formatDate(instant, 'en'), 'Mar 2, 2026')
+  assert.equal(constructor.mock.callCount(), 3)
+
+  formatDay('2026-03-02', 'en')
+  const afterFirstDay = constructor.mock.callCount()
+  deviceZone = 'America/Los_Angeles'
+  assert.equal(formatDay('2026-03-02', 'en'), 'Mar 2, 2026')
+  assert.equal(constructor.mock.callCount(), afterFirstDay)
+})
